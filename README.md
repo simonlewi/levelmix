@@ -173,7 +173,7 @@ cp .env.example .env
 
 # Apply database schema
 turso db create levelmix-dev
-turso db shell levelmix-dev < ee/storage/sql/schema.sql
+./migrate.sh   # goose migrations, see docs/ce/migrations.md
 
 # Start Redis
 redis-server
