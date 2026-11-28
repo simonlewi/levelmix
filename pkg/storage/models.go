@@ -107,6 +107,17 @@ type UserUploadStats struct {
 	MonthResetAt            time.Time
 }
 
+// CreditPack is a purchasable bundle of credits (see credit_packs table).
+type CreditPack struct {
+	ID            string
+	Name          string
+	Credits       int64
+	Units         int64
+	StripePriceID string // empty until set for the environment
+	IsActive      bool
+	SortOrder     int
+}
+
 // Job status constants
 const (
 	StatusUploaded   = "uploaded"
