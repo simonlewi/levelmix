@@ -3,6 +3,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 )
@@ -75,6 +76,33 @@ type MetadataStorage interface {
 	GetUserConsentHistory(ctx context.Context, userID string) ([]*CookieConsentRecord, error)
 	DeleteUserConsentData(ctx context.Context, userID string) error
 	DeleteOldConsents(ctx context.Context, cutoffTime time.Time) error
+}
+
+// CreditEntry is one row of the credit ledger.
+type CreditEntry struct {
+	UserID, Kind, Ref, ProviderRef, IdempotencyKey, Note string
+	DeltaUnits                                           int64
+	CreatedAt                                            time.Time // set by storage on read
+}
+
+var ErrInsufficientCredits = errors.New("insufficient credits")
+
+// CreditStorage handles the prepaid credit balance and its ledger.
+// Kept separate from MetadataStorage so existing mocks are unaffected.
+type CreditStorage interface {
+	GetBalance(ctx context.Context, userID string) (int64, error)
+	// Atomic: insert ledger row + adjust balance in ONE transaction.
+	// applied=false (no error) when idempotency_key already exists.
+	// ErrInsufficientCredits when delta<0 and balance too low (nothing written).
+	ApplyEntry(ctx context.Context, e CreditEntry) (applied bool, newBalance int64, err error)
+	// GetEntryByKey returns (nil, nil) when no entry has that key.
+	GetEntryByKey(ctx context.Context, key string) (*CreditEntry, error)
+	ListEntries(ctx context.Context, userID string, limit, offset int) ([]CreditEntry, error)
+	GetRates(ctx context.Context) (map[string]int64, error)
+	ListPacks(ctx context.Context) ([]CreditPack, error)
+	// GetPack returns (nil, nil) when the pack does not exist.
+	GetPack(ctx context.Context, id string) (*CreditPack, error)
+	ListOpenReservations(ctx context.Context, olderThan time.Time) ([]CreditEntry, error) // reserve w/o matching release
 }
 
 // StorageFactory creates storage instances
