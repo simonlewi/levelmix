@@ -30,6 +30,7 @@ func (h *PaymentSuccessHandler) ShowPaymentSuccess(c *gin.Context) {
 		"PageTitle":   "Payment Successful",
 		"SessionID":   sessionID,
 		"TierName":    tierName,
+		"Credits":     c.Query("type") == "credits",
 	})
 
 	c.HTML(http.StatusOK, "payment-success.html", templateData)

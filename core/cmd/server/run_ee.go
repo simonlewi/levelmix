@@ -25,6 +25,7 @@ import (
 	payment_handlers "github.com/simonlewi/levelmix-enterprise/payment/handlers"
 	ee_storage "github.com/simonlewi/levelmix-enterprise/storage"
 	"github.com/simonlewi/levelmix/core/internal/audio"
+	"github.com/simonlewi/levelmix/core/internal/credits"
 	"github.com/simonlewi/levelmix/core/internal/handlers"
 	"github.com/simonlewi/levelmix/pkg/email"
 )
@@ -106,6 +107,10 @@ func run() {
 				})
 				defer notificationQueueClient.Close()
 				paymentHandlers = payment_handlers.NewPaymentHandlers(paymentService, tursoStorage, emailService, notificationQueueClient)
+				if os.Getenv("CREDITS_ENABLED") == "true" {
+					paymentHandlers.EnableCredits(credits.NewService(tursoStorage), tursoStorage)
+					log.Println("Credits enabled")
+				}
 			}
 		}
 	}
@@ -305,6 +310,9 @@ func run() {
 			protected.POST("/api/v1/payment/checkout", paymentHandlers.GinHandleCreateCheckoutSession)
 			protected.GET("/api/v1/payment/subscription", paymentHandlers.GinHandleGetSubscriptionStatus)
 			protected.POST("/api/v1/payment/portal", paymentHandlers.GinHandleCreatePortalSession)
+			if os.Getenv("CREDITS_ENABLED") == "true" {
+				protected.POST("/credits/checkout", paymentHandlers.GinHandleCreditsCheckout)
+			}
 		}
 	}
 
