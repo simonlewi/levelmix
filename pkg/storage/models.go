@@ -32,6 +32,11 @@ type ProcessingJob struct {
 	StartedAt    *time.Time
 	CompletedAt  *time.Time
 	CreatedAt    time.Time
+
+	// Billing (credits). Written by CreateJob only; UpdateJob leaves them alone.
+	BillingSource string // "" is stored as 'legacy'
+	MediaType     string // "" is stored as 'audio'
+	CreditCycle   int
 }
 
 type User struct {

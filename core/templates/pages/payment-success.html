@@ -59,6 +59,29 @@
                 Payment Successful!
             </h1>
 
+            {{if .Credits}}
+            <p class="text-lg text-text-secondary mb-8">
+                Thank you for buying LevelMix credits!
+            </p>
+
+            <div class="bg-surface rounded-xl p-6 mb-8 text-left">
+                <h2 class="text-lg font-semibold text-arctic mb-4">What happens next?</h2>
+                <ul class="space-y-3 text-text-secondary">
+                    <li class="flex items-start">
+                        <svg class="w-5 h-5 mr-3 flex-shrink-0 mt-0.5 text-success" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                        </svg>
+                        <span>Your credits are added to your account as soon as the payment is confirmed, usually within a minute</span>
+                    </li>
+                    <li class="flex items-start">
+                        <svg class="w-5 h-5 mr-3 flex-shrink-0 mt-0.5 text-success" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                        </svg>
+                        <span>Credits don't expire</span>
+                    </li>
+                </ul>
+            </div>
+            {{else}}
             <p class="text-lg text-text-secondary mb-8">
                 Thank you for subscribing to LevelMix {{if .TierName}}{{.TierName}}{{else}}Premium{{end}}!
             </p>
@@ -99,6 +122,7 @@
                     </li>
                 </ul>
             </div>
+            {{end}}
 
             <!-- Action Buttons -->
             <div class="flex flex-col sm:flex-row gap-4 justify-center">

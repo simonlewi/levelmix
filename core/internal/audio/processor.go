@@ -3,6 +3,7 @@ package audio
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
+	"github.com/simonlewi/levelmix/core/internal/credits"
 	"github.com/simonlewi/levelmix/pkg/storage"
 )
 
@@ -25,6 +27,47 @@ type Processor struct {
 	metadataStorage storage.MetadataStorage
 	redisClient     *redis.Client
 	mu              sync.Mutex
+
+	// refundCredits releases a credit-paid job's reservation. nil unless CREDITS_ENABLED.
+	refundCredits func(ctx context.Context, userID, jobID string, cycle int) error
+}
+
+// EnableCreditRefunds makes the worker release credits when a credit-paid job fails for good.
+func (p *Processor) EnableCreditRefunds(refund func(ctx context.Context, userID, jobID string, cycle int) error) {
+	p.refundCredits = refund
+}
+
+// handleFinalFailure runs once a task will not be retried again (retries exhausted
+// or SkipRetry). For credit-paid jobs it marks the job failed if needed and refunds.
+func (p *Processor) handleFinalFailure(ctx context.Context, t *asynq.Task) {
+	if p.refundCredits == nil || t.Type() != TypeAudioProcess {
+		return
+	}
+	var task ProcessTask
+	if err := json.Unmarshal(t.Payload(), &task); err != nil || task.BillingSource != credits.SourceCredits {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	if job, err := p.metadataStorage.GetJob(ctx, task.JobID); err != nil {
+		log.Printf("[ERROR] credits: load job %s after final failure: %v", task.JobID, err)
+	} else if job.Status != "failed" && job.Status != "cancelled" && job.Status != "completed" {
+		msg := "Processing failed"
+		job.Status = "failed"
+		job.ErrorMessage = &msg
+		if err := p.metadataStorage.UpdateJob(ctx, job); err != nil {
+			log.Printf("[ERROR] credits: mark job %s failed: %v", job.ID, err)
+		}
+		p.updateProgress(ctx, task.FileID, 0, "failed")
+	}
+
+	if err := p.refundCredits(ctx, task.UserID, task.JobID, task.CreditCycle); err != nil {
+		log.Printf("[ERROR] credits: refund job %s cycle %d: %v", task.JobID, task.CreditCycle, err)
+		return
+	}
+	log.Printf("[INFO] credits: refunded job %s cycle %d after final failure", task.JobID, task.CreditCycle)
 }
 
 func NewProcessor(audioStorage storage.AudioStorage, metadataStorage storage.MetadataStorage, redisURL string) *Processor {
@@ -336,8 +379,15 @@ ProcessingComplete:
 func (p *Processor) failJob(ctx context.Context, job *storage.ProcessingJob, fileID string, err error) error {
 	log.Printf("[ERROR] Job %s failed: %v", job.ID, err)
 
+	// Only the last attempt is a real failure. While asynq will run the task again,
+	// the job stays "queued" so a manual retry can't start a second run alongside it.
+	status := "failed"
+	if retryPending(ctx) {
+		status = "queued"
+	}
+
 	errMsg := err.Error()
-	job.Status = "failed"
+	job.Status = status
 	job.ErrorMessage = &errMsg
 
 	updateCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -345,11 +395,11 @@ func (p *Processor) failJob(ctx context.Context, job *storage.ProcessingJob, fil
 
 	if updateErr := p.metadataStorage.UpdateJob(updateCtx, job); updateErr != nil {
 		if debugMode {
-			log.Printf("[DEBUG] Failed to update job status to failed: %v", updateErr)
+			log.Printf("[DEBUG] Failed to update job status to %s: %v", status, updateErr)
 		}
 	}
 
-	p.updateProgress(updateCtx, fileID, 0, "failed")
+	p.updateProgress(updateCtx, fileID, 0, status)
 
 	return err
 }
@@ -452,9 +502,12 @@ func (p *Processor) updateUserStats(ctx context.Context, userID string, job *sto
 			stats.MonthResetAt = currentMonthStart
 		}
 
-		// Update both total and monthly processing time with audio duration
+		// Update both total and monthly processing time with audio duration.
+		// Credit-paid jobs only count toward the lifetime total.
 		stats.TotalProcessingTimeSeconds += audioDuration
-		stats.ProcessingTimeThisMonth += audioDuration
+		if job.BillingSource != credits.SourceCredits {
+			stats.ProcessingTimeThisMonth += audioDuration
+		}
 
 		log.Printf("[INFO] Updated stats for user %s: +%ds audio processed (Monthly: %ds, Total: %ds)",
 			userID, audioDuration, stats.ProcessingTimeThisMonth, stats.TotalProcessingTimeSeconds)
@@ -702,6 +755,11 @@ func NewWorker(redisAddr string, processor *Processor, trialHandler TrialReminde
 					log.Printf("[ERROR] Task permanently failed - Type: %s, Error: %v",
 						task.Type(), err)
 				}
+
+				// asynq archives the task (no more retries) in exactly these cases.
+				if retried >= maxRetry || errors.Is(err, asynq.SkipRetry) {
+					processor.handleFinalFailure(ctx, task)
+				}
 			}),
 
 			// Exponential backoff for retries
@@ -752,4 +810,12 @@ func StartWorker(srv *asynq.Server, mux *asynq.ServeMux) error {
 
 func getMonthStart(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
+}
+
+// retryPending reports whether asynq will run the current task again after this
+// attempt fails. Outside an asynq handler (no retry metadata) it returns false.
+func retryPending(ctx context.Context) bool {
+	retried, ok1 := asynq.GetRetryCount(ctx)
+	maxRetry, ok2 := asynq.GetMaxRetry(ctx)
+	return ok1 && ok2 && retried < maxRetry
 }

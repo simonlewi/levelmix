@@ -18,6 +18,13 @@ type AccountHandler struct {
 	metadata     storage.MetadataStorage
 	audioStorage storage.AudioStorage
 	emailService email.EmailService
+
+	creditsEnabled bool // CREDITS_ENABLED: mention forfeited credits on the delete page
+}
+
+// EnableCredits makes the delete-account page say that remaining credits are forfeited.
+func (h *AccountHandler) EnableCredits() {
+	h.creditsEnabled = true
 }
 
 func NewAccountHandler(metadata storage.MetadataStorage, audioStorage storage.AudioStorage) *AccountHandler {
@@ -39,9 +46,10 @@ func (h *AccountHandler) ShowDeleteConfirmation(c *gin.Context) {
 	user := userInterface.(*storage.User)
 
 	c.HTML(http.StatusOK, "delete-account.html", GetTemplateData(c, gin.H{
-		"CurrentPage": "delete-account",
-		"PageTitle":   "Delete Account",
-		"user":        user,
+		"CurrentPage":    "delete-account",
+		"PageTitle":      "Delete Account",
+		"user":           user,
+		"CreditsEnabled": h.creditsEnabled,
 	}))
 }
 

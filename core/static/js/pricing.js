@@ -60,3 +60,36 @@ async function startCheckout(event, planId, billingInterval) {
         button.textContent = 'Start ' + planId.charAt(0).toUpperCase() + planId.slice(1);
     }
 }
+
+// Buy a credit pack (CREDITS_ENABLED). Uses the currency shown on the page.
+async function buyCredits(event, packId) {
+    const isLoggedIn = document.querySelector('[data-user-logged-in]')?.dataset.userLoggedIn === 'true';
+    if (!isLoggedIn) {
+        window.location.href = '/register';
+        return;
+    }
+
+    const button = event.target.closest('button');
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Loading...';
+
+    try {
+        const cur = document.getElementById('credits')?.dataset.currency || '';
+        const response = await fetch('/credits/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pack_id: packId, cur: cur })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.checkout_url) {
+            throw new Error(data.error || 'Failed to start checkout');
+        }
+        window.location.href = data.checkout_url;
+    } catch (error) {
+        console.error('Credits checkout error:', error);
+        alert(error.message);
+        button.disabled = false;
+        button.textContent = originalText;
+    }
+}

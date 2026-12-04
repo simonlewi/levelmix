@@ -51,6 +51,12 @@
                     <span class="material-symbols-outlined text-error mr-2 mt-0.5 flex-shrink-0" style="font-size: 20px;">close</span>
                     Any active subscriptions
                 </li>
+                {{if .CreditsEnabled}}
+                <li class="flex items-start">
+                    <span class="material-symbols-outlined text-error mr-2 mt-0.5 flex-shrink-0" style="font-size: 20px;">close</span>
+                    Any remaining credits (these are not refunded)
+                </li>
+                {{end}}
             </ul>
         </div>
 

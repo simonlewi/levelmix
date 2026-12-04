@@ -18,6 +18,7 @@ import (
 	payment_handlers "github.com/simonlewi/levelmix-enterprise/payment/handlers"
 	ee_storage "github.com/simonlewi/levelmix-enterprise/storage"
 	"github.com/simonlewi/levelmix/core/internal/audio"
+	"github.com/simonlewi/levelmix/core/internal/credits"
 	"github.com/simonlewi/levelmix/pkg/email"
 )
 
@@ -59,6 +60,16 @@ func run() {
 	}
 
 	processor := audio.NewProcessor(audioStorage, metadataStorage, os.Getenv("REDIS_URL"))
+
+	// Credits: refund credit-paid jobs that fail for good (CREDITS_ENABLED only).
+	if os.Getenv("CREDITS_ENABLED") == "true" {
+		if ts, ok := metadataStorage.(*ee_storage.TursoStorage); ok {
+			processor.EnableCreditRefunds(credits.NewService(ts).RefundForJob)
+			log.Println("Credit refunds enabled in worker")
+		} else {
+			log.Println("Warning: CREDITS_ENABLED but metadataStorage is not *TursoStorage; worker credit refunds off")
+		}
+	}
 
 	// Initialize email service for trial reminder handler
 	var emailService email.EmailService

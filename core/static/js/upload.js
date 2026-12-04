@@ -40,6 +40,66 @@ const userTier = parseInt(appContainer?.dataset.userTier || '0');
 const isLoggedIn = appContainer?.dataset.isLoggedIn === 'true';
 const isPremiumUser = isLoggedIn && (userTier === 2 || userTier === 3);
 
+// Credits (only present when CREDITS_ENABLED)
+const creditsEnabled = appContainer?.dataset.creditsEnabled === 'true';
+const creditBalance = parseInt(appContainer?.dataset.creditBalance || '0');
+const creditAudioRate = parseInt(appContainer?.dataset.creditAudioRate || '1');
+const freeSecondsRemaining = parseInt(appContainer?.dataset.freeRemaining || '0');
+const UNITS_PER_CREDIT = 180;
+
+// Mirrors the server's billing order: the free/plan quota is used when it applies, credits otherwise.
+function wouldUseCredits(file) {
+    if (!creditsEnabled) return false;
+    if (freeSecondsRemaining <= 0) return true;
+    if (isPremiumUser) return false;
+    return !file.name.toLowerCase().endsWith('.mp3') || file.size > 300 * 1024 * 1024;
+}
+
+function formatCreditCount(units) {
+    const n = Math.round(units / UNITS_PER_CREDIT * 10) / 10;
+    return n === 1 ? '1 credit' : `${n} credits`;
+}
+
+// Estimate from the browser's reading of the file; the server measures the exact length after upload.
+function showCreditEstimate(file) {
+    const el = document.getElementById('credit-estimate');
+    if (!el) return;
+    el.classList.add('hidden');
+    el.textContent = '';
+    if (!wouldUseCredits(file)) return;
+
+    const url = URL.createObjectURL(file);
+    const probe = new Audio();
+    probe.preload = 'metadata';
+    probe.onloadedmetadata = () => {
+        URL.revokeObjectURL(url);
+        if (selectedFile !== file) return;
+        const seconds = Math.floor(probe.duration);
+        if (!isFinite(seconds) || seconds <= 0) return;
+        const units = seconds * creditAudioRate;
+        el.textContent = `This will use ${formatCreditCount(units)} (${Math.ceil(seconds / 60)} min).`;
+        if (units > creditBalance) {
+            el.textContent += ` You have ${formatCreditCount(creditBalance)}. `;
+            const link = document.createElement('a');
+            link.href = '/pricing#credits';
+            link.textContent = 'Buy credits';
+            link.className = 'underline';
+            link.style.pointerEvents = 'auto';
+            el.appendChild(link);
+        }
+        el.classList.remove('hidden');
+    };
+    probe.onerror = () => URL.revokeObjectURL(url);
+    probe.src = url;
+}
+
+// Error carrying a "Buy credits" action (HTTP 402 from the server)
+function creditsError(data) {
+    const err = new Error(data.error || 'Not enough credits.');
+    err.buyCreditsUrl = data.buy_credits_url || '/pricing';
+    return err;
+}
+
 // File selection handler
 function handleFileSelect(input) {
     const file = input.files[0];
@@ -58,6 +118,7 @@ function showFileInfo(file) {
 
     document.getElementById('drop-content').classList.add('hidden');
     document.getElementById('file-info').classList.remove('hidden');
+    showCreditEstimate(file);
 }
 
 // Remove selected file
@@ -236,7 +297,9 @@ document.addEventListener('DOMContentLoaded', function() {
             const fileName = file.name.toLowerCase();
 
             let isValidFile = false;
-            if (isPremiumUser) {
+            if (creditsEnabled) {
+                isValidFile = fileType.startsWith('audio/') || /\.(mp3|wav|flac)$/.test(fileName);
+            } else if (isPremiumUser) {
                 isValidFile = fileType.startsWith('audio/') || fileName.endsWith('.mp3') || fileName.endsWith('.wav');
             } else {
                 isValidFile = fileType.startsWith('audio/mpeg') || fileName.endsWith('.mp3');
@@ -287,6 +350,9 @@ document.addEventListener('DOMContentLoaded', function() {
             } catch (error) {
                 console.error('Upload error:', error);
                 showErrorState(error.message || 'Upload failed. Please try again.');
+                if (error.buyCreditsUrl) {
+                    showBuyCreditsAction(error.buyCreditsUrl);
+                }
             }
         });
     }
@@ -395,9 +461,13 @@ function showCompletedState(fileId, data) {
     // Get extension
     const extensionText = data.format ? data.format.toUpperCase() : '--';
 
+    // Credits used (credit-paid jobs only; they also run in the faster queue)
+    const creditsUsed = data.creditsUsedUnits > 0 ? data.creditsUsedUnits : 0;
+
     // Get queue type
-    const queueText = isPremiumUser ? 'Fast Queue' : 'Standard Queue';
-    const queueClass = isPremiumUser ? 'queue-badge queue-fast' : 'queue-badge queue-precise';
+    const fastQueue = isPremiumUser || creditsUsed > 0;
+    const queueText = fastQueue ? 'Fast Queue' : 'Standard Queue';
+    const queueClass = fastQueue ? 'queue-badge queue-fast' : 'queue-badge queue-precise';
 
     // Check for silence trimmed
     const showSilenceTrimNotice = data.silenceTrimmed || false;
@@ -424,6 +494,7 @@ function showCompletedState(fileId, data) {
                                 <span class="uppercase label-sm">${extensionText}</span>
                                 <span>·</span>
                                 <span class="${queueClass}">${queueText}</span>
+                                ${creditsUsed ? `<span>·</span><span class="text-sand">−${formatCreditCount(creditsUsed)}</span>` : ''}
                             </div>
                             ${showSilenceTrimNotice ? '<div class="text-xs text-arctic mt-3 text-left">· Silence trimmed from start/end</div>' : ''}
                         </div>
@@ -490,6 +561,19 @@ function showErrorState(error) {
             </div>
         </div>
     `;
+}
+
+// Adds a "Buy credits" button under the error message.
+function showBuyCreditsAction(url) {
+    const retryButton = document.querySelector('#error-state button');
+    if (!retryButton) return;
+    const link = document.createElement('a');
+    link.href = url;
+    link.className = 'w-full btn-sand block text-center mb-3';
+    link.style.textDecoration = 'none';
+    link.style.padding = '0.875rem 1.5rem';
+    link.textContent = 'Buy credits';
+    retryButton.parentNode.insertBefore(link, retryButton);
 }
 
 // Download function
@@ -620,6 +704,9 @@ async function getPresignedUploadURL(file) {
 
     if (!response.ok) {
         const error = await response.json();
+        if (response.status === 402) {
+            throw creditsError(error);
+        }
         throw new Error(error.error || 'Failed to get upload URL');
     }
 
@@ -708,10 +795,20 @@ async function confirmUploadAndProcess(fileId, filename, preset, processingMode,
     });
 
     if (!response.ok) {
-        throw new Error('Failed to confirm upload and start processing');
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 402) {
+            throw creditsError(data);
+        }
+        throw new Error(data.error || 'Failed to confirm upload and start processing');
     }
 
     const html = await response.text();
+
+    // The server answers some failures with an HTML error block and status 200.
+    const errorBlock = new DOMParser().parseFromString(html, 'text/html').getElementById('error-state');
+    if (errorBlock) {
+        throw new Error(errorBlock.querySelector('p')?.textContent.trim() || 'Upload failed. Please try again.');
+    }
 
     const template = document.getElementById('processing-template');
     const clone = template.content.cloneNode(true);

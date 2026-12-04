@@ -25,6 +25,9 @@ type ProcessTask struct {
 	FastMode       bool           `json:"fast_mode"` // deprecated, used for backward compatibility
 	ProcessingMode ProcessingMode `json:"processing_mode"`
 	NoiseReduction bool           `json:"noise_reduction"`
+	// Set only for credit-paid jobs (omitempty keeps other payloads unchanged).
+	BillingSource string `json:"billing_source,omitempty"`
+	CreditCycle   int    `json:"credit_cycle,omitempty"`
 }
 
 type OutputOptions struct {

@@ -5,7 +5,11 @@
 {{define "upload_content"}}
 <div id="upload_content" class="flex items-center justify-center min-h-screen px-6 py-12"
      data-user-tier="{{if and .IsLoggedIn .user}}{{.user.SubscriptionTier}}{{else}}0{{end}}"
-     data-is-logged-in="{{.IsLoggedIn}}">
+     data-is-logged-in="{{.IsLoggedIn}}"{{if .CreditsEnabled}}
+     data-credits-enabled="true"
+     data-credit-balance="{{.creditBalanceUnits}}"
+     data-credit-audio-rate="{{.creditAudioRate}}"
+     data-free-remaining="{{.freeSecondsRemaining}}"{{end}}>
     <div class="text-center w-full">
         <div id="main-container" class="state-transition max-w-2xl mx-auto">
 
@@ -46,6 +50,7 @@
                             <span class="material-symbols-outlined text-arctic mx-auto mb-2 block" style="font-size: 32px;">audio_file</span>
                             <p id="file-name" class="text-arctic font-medium"></p>
                             <p id="file-size" class="text-text-tertiary text-sm"></p>
+                            {{if .CreditsEnabled}}<p id="credit-estimate" class="hidden text-sand text-sm mt-2"></p>{{end}}
                             <button type="button"
                                     onclick="removeFile(); event.stopPropagation();"
                                     class="text-error text-sm mt-2 hover:opacity-80 cursor-pointer"
