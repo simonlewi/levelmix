@@ -27,7 +27,13 @@
             <dd class="text-3xl font-extrabold text-text-primary">
                 {{.tierName}}
             </dd>
-            {{if ne .tierName "Professional"}}
+            {{if .CreditsEnabled}}
+            <div class="mt-4">
+                <a href="/pricing#credits" class="btn-sand block text-center" style="text-decoration: none;">
+                    Buy credits
+                </a>
+            </div>
+            {{else if ne .tierName "Professional"}}
             <div class="mt-4">
                 <a href="/pricing" class="btn-sand block text-center" style="text-decoration: none;">
                     Upgrade to Professional
@@ -73,9 +79,46 @@
         </div>
     </div>
 
+    {{if .CreditsEnabled}}
+    <!-- Credits -->
+    <div class="bg-surface-container-high rounded-xl p-6 mb-8">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+                <dt class="label-sm text-text-tertiary mb-2">Credits</dt>
+                <dd class="text-3xl font-extrabold text-text-primary">{{.creditBalance}}</dd>
+                <div class="text-sm text-text-tertiary mt-1">{{.creditAudio}} audio or {{.creditVideo}} video</div>
+            </div>
+            <a href="/pricing#credits" class="btn-sand text-center" style="text-decoration: none; padding: 0.75rem 1.5rem;">
+                Buy credits
+            </a>
+        </div>
+        {{if .creditEntries}}
+        <div class="mt-6 overflow-x-auto">
+            <table class="w-full text-sm">
+                <tbody>
+                    {{range .creditEntries}}
+                    <tr>
+                        <td class="py-2 pr-4 text-text-tertiary whitespace-nowrap">{{.Date}}</td>
+                        <td class="py-2 pr-4 text-text-secondary">{{.Label}}</td>
+                        <td class="py-2 text-right text-text-primary whitespace-nowrap">{{.Delta}}</td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{end}}
+    </div>
+    {{end}}
+
     <!-- Upload Button / Limit Warning -->
     <div class="mb-8">
-        {{if or (eq .processingTimeLimit -1) (gt .processingTimeRemainingSeconds 0)}}
+        {{if and .CreditsEnabled (le .processingTimeRemainingSeconds 0) (gt .creditBalanceUnits 0)}}
+            <a href="/upload" class="btn-arctic inline-flex items-center" style="text-decoration: none; padding: 0.75rem 1.5rem;">
+                <span class="material-symbols-outlined mr-2" style="font-size: 20px;">upload_file</span>
+                Upload new file
+            </a>
+            <p class="text-sm text-text-secondary mt-3">Your free time this month is used up. New uploads use your credits.</p>
+        {{else if or (eq .processingTimeLimit -1) (gt .processingTimeRemainingSeconds 0)}}
             <a href="/upload" class="btn-arctic inline-flex items-center" style="text-decoration: none; padding: 0.75rem 1.5rem;">
                 <span class="material-symbols-outlined mr-2" style="font-size: 20px;">upload_file</span>
                 Upload new file
@@ -89,7 +132,11 @@
                     </p>
                     <p class="text-sm text-text-secondary mt-1">
                         You've reached your monthly processing time limit.
+                        {{if .CreditsEnabled}}
+                        <a href="/pricing#credits" class="font-semibold underline hover:text-arctic">Buy credits</a> to keep processing.
+                        {{else}}
                         <a href="/pricing" class="font-semibold underline hover:text-arctic">Upgrade your plan</a> for more processing time.
+                        {{end}}
                     </p>
                 </div>
             </div>
@@ -239,7 +286,11 @@
                         Manage subscription
                     </button>
                     {{end}}
-                    {{if ne .tierName "Professional"}}
+                    {{if .CreditsEnabled}}
+                    <a href="/pricing#credits" class="text-sm font-semibold text-arctic hover:text-text-primary transition-colors">
+                        Buy credits
+                    </a>
+                    {{else if ne .tierName "Professional"}}
                     <a href="/pricing" class="text-sm font-semibold text-arctic hover:text-text-primary transition-colors">
                         Upgrade
                     </a>

@@ -14,15 +14,119 @@
         <h1 class="text-4xl md:text-5xl font-bold mb-6 leading-tight text-text-primary">
             Simple, transparent pricing
         </h1>
+        {{if .CreditsEnabled}}
+        <p class="text-lg text-text-secondary max-w-2xl mx-auto">
+            Buy credits once and use them whenever you need them. Start free.
+        </p>
+        {{else}}
         <p class="text-lg text-text-secondary max-w-2xl mx-auto">
             Choose the plan that fits your workflow. Start free, upgrade anytime.
         </p>
+        {{end}}
     </div>
 </header>
 
 <!-- Main Content -->
 <div class="px-6 py-16 bg-surface">
 
+    {{if .CreditsEnabled}}
+    <!-- Credit Packs -->
+    <section id="credits" class="mb-20 max-w-6xl mx-auto" data-currency="{{.Currency}}">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-4">
+            {{range .CreditPacks}}
+            <div class="bg-surface-container-high rounded-xl p-10 flex flex-col hover-lift{{if eq .ID "standard"}} card-premium relative{{end}}" data-animate="up">
+                {{if eq .ID "standard"}}
+                <div class="absolute -top-3 left-1/2 -translate-x-1/2 bg-sand text-[#1A1A17] label-sm px-4 py-1 rounded-full" style="font-size: 0.625rem;">
+                    Best value
+                </div>
+                {{end}}
+                <div class="mb-8">
+                    <h3 class="label-sm {{if eq .ID "standard"}}text-sand{{else}}text-arctic{{end}} mb-2">{{.Name}}</h3>
+                    <p class="text-text-secondary text-sm mb-4">{{.Credits}} credits &middot; {{.AudioHours}} of audio</p>
+                    <div>
+                        {{if .Price}}
+                        <span class="text-4xl font-bold text-text-primary">{{.Price}}</span>
+                        <span class="text-text-tertiary text-sm ml-2">{{if .InclVAT}}incl. VAT{{else}}one-time{{end}}</span>
+                        {{else}}
+                        <span class="text-text-tertiary text-sm">Price available soon</span>
+                        {{end}}
+                    </div>
+                </div>
+
+                <ul class="space-y-4 mb-10 flex-grow text-sm text-text-secondary">
+                    <li class="flex items-center gap-3">
+                        <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                        <strong>{{.AudioHours}}</strong> of audio
+                    </li>
+                    <li class="flex items-center gap-3">
+                        <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                        MP3, WAV, and FLAC up to 5GB
+                    </li>
+                    <li class="flex items-center gap-3">
+                        <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                        Priority queue
+                    </li>
+                    <li class="flex items-center gap-3">
+                        <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                        Credits don't expire
+                    </li>
+                </ul>
+
+                <button onclick="buyCredits(event, '{{.ID}}')" class="{{if eq .ID "standard"}}btn-sand{{else}}btn-arctic{{end}}" style="width: 100%; padding: 0.75rem 1.25rem;"{{if not .Price}} disabled{{end}}>
+                    Buy {{.Credits}} credits
+                </button>
+            </div>
+            {{end}}
+
+            <!-- Free Tier -->
+            <div class="bg-surface-container-high rounded-xl p-10 flex flex-col hover-lift" data-animate="up">
+                <div class="mb-8">
+                    <h3 class="label-sm text-text-tertiary mb-2">Free</h3>
+                    <p class="text-text-secondary text-sm mb-4">Perfect for trying out LevelMix</p>
+                    <div>
+                        <span class="text-4xl font-bold text-text-primary">{{if eq .Currency "sek"}}0 kr{{else if eq .Currency "usd"}}$0{{else}}€0{{end}}</span>
+                        <span class="text-text-tertiary text-sm ml-2">/forever</span>
+                    </div>
+                </div>
+
+                <ul class="space-y-4 mb-10 flex-grow text-sm text-text-secondary">
+                    <li class="flex items-center gap-3">
+                        <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                        2 hours processing/month
+                    </li>
+                    <li class="flex items-center gap-3">
+                        <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                        MP3 up to 300MB
+                    </li>
+                    <li class="flex items-center gap-3">
+                        <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                        All presets
+                    </li>
+                </ul>
+
+                <a href="/upload" class="btn-ghost text-center" style="text-decoration: none; padding: 0.75rem 1.25rem;">
+                    Get Started
+                </a>
+            </div>
+        </div>
+
+        <p class="text-center text-text-tertiary text-sm mt-8">
+            1 credit = 3 minutes of audio. Prices in
+            <a href="?cur=eur" class="underline{{if eq .Currency "eur"}} text-text-primary{{end}}">EUR</a> &middot;
+            <a href="?cur=sek" class="underline{{if eq .Currency "sek"}} text-text-primary{{end}}">SEK</a> &middot;
+            <a href="?cur=usd" class="underline{{if eq .Currency "usd"}} text-text-primary{{end}}">USD</a>
+        </p>
+        {{if .IsLoggedIn}}
+        <p class="text-center text-text-secondary text-sm mt-4">
+            Already subscribed? <a href="/dashboard#account-settings" class="text-arctic underline">Manage your plan</a>
+        </p>
+        {{end}}
+        <p class="text-center text-text-secondary text-sm mt-8">
+            Need a custom plan for your team or platform? <span class="text-text-primary font-medium">Enterprise</span> options are available — contact us at
+            <a href="mailto:hello@levelmix.io" class="text-arctic underline">hello@levelmix.io</a>.
+        </p>
+    </section>
+    {{else}}
     <!-- Pricing Cards -->
     <section class="mb-20 max-w-6xl mx-auto">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-4">
@@ -155,6 +259,7 @@
             <a href="mailto:hello@levelmix.io" class="text-arctic underline">hello@levelmix.io</a>.
         </p>
     </section>
+    {{end}}
 
     <!-- FAQ Section -->
     <section class="max-w-4xl mx-auto mb-20">
@@ -162,6 +267,32 @@
             Frequently asked questions
         </h2>
         <div class="space-y-4">
+            {{if .CreditsEnabled}}
+            <div class="bg-surface-container-high p-6 rounded-xl">
+                <h3 class="text-lg font-semibold text-arctic mb-3">How do credits work?</h3>
+                <p class="text-text-secondary">1 credit covers 3 minutes of audio. A 60-minute file uses 20 credits. Your free monthly time is used first for MP3 files; credits cover everything else.</p>
+            </div>
+
+            <div class="bg-surface-container-high p-6 rounded-xl">
+                <h3 class="text-lg font-semibold text-arctic mb-3">Do credits expire?</h3>
+                <p class="text-text-secondary">No. Credits don't expire.</p>
+            </div>
+
+            <div class="bg-surface-container-high p-6 rounded-xl">
+                <h3 class="text-lg font-semibold text-arctic mb-3">What happens if processing fails?</h3>
+                <p class="text-text-secondary">If a file fails to process for a technical reason, or you cancel it before it finishes, the credits for that file are returned to your balance automatically.</p>
+            </div>
+
+            <div class="bg-surface-container-high p-6 rounded-xl">
+                <h3 class="text-lg font-semibold text-arctic mb-3">What audio formats do you support?</h3>
+                <p class="text-text-secondary">The free monthly time covers MP3 files. With credits you can process MP3, WAV, and FLAC.</p>
+            </div>
+
+            <div class="bg-surface-container-high p-6 rounded-xl">
+                <h3 class="text-lg font-semibold text-arctic mb-3">Is there a file size limit?</h3>
+                <p class="text-text-secondary">Free processing supports MP3 files up to 300MB. With credits you can upload files up to 5GB.</p>
+            </div>
+            {{else}}
             <div class="bg-surface-container-high p-6 rounded-xl">
                 <h3 class="text-lg font-semibold text-arctic mb-3">Can I upgrade or downgrade my plan anytime?</h3>
                 <p class="text-text-secondary">Yes! You can change your plan at any time. Upgrades take effect immediately, and downgrades take effect at your next billing cycle.</p>
@@ -181,6 +312,7 @@
                 <h3 class="text-lg font-semibold text-arctic mb-3">Is there a file size limit?</h3>
                 <p class="text-text-secondary">The free plan support files up to 300MB (approximately 3 hours of audio). This covers most DJ mixes, podcasts, and audio content. Paid plans supports up to 5GB.</p>
             </div>
+            {{end}}
 
             <div class="bg-surface-container-high p-6 rounded-xl">
                 <h3 class="text-lg font-semibold text-arctic mb-3">Do you store my audio files?</h3>
@@ -241,9 +373,15 @@
                 <a href="/upload" class="btn-sand" style="text-decoration: none; padding: 0.875rem 2rem;">
                     Try Free Now
                 </a>
+                {{if .CreditsEnabled}}
+                <a href="#credits" class="btn-arctic" style="text-decoration: none; padding: 0.875rem 2rem;">
+                    Buy credits
+                </a>
+                {{else}}
                 <button onclick="startCheckout(event, 'premium', 'monthly')" class="btn-arctic" style="padding: 0.875rem 2rem;">
                     Start free trial
                 </button>
+                {{end}}
             </div>
         </div>
     </section>

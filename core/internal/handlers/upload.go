@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"html"
 	"log"
@@ -17,6 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 	"github.com/simonlewi/levelmix/core/internal/audio"
+	"github.com/simonlewi/levelmix/core/internal/credits"
 	"github.com/simonlewi/levelmix/pkg/storage"
 )
 
@@ -25,6 +28,22 @@ type UploadHandler struct {
 	metadata    storage.MetadataStorage
 	queue       *audio.QueueManager
 	redisClient *redis.Client
+
+	// nil unless CREDITS_ENABLED; every credits code path checks h.credits first.
+	credits      *credits.Service
+	creditCycles CreditCycleStore
+}
+
+// CreditCycleStore bumps processing_jobs.credit_cycle for a manual retry. Implemented by TursoStorage.
+type CreditCycleStore interface {
+	BumpCreditCycle(ctx context.Context, jobID string) (int, error)
+}
+
+// EnableCredits turns on credit billing for uploads, cancel and retry.
+// Without this call (CREDITS_ENABLED off) the handler behaves exactly as before.
+func (h *UploadHandler) EnableCredits(svc *credits.Service, cycles CreditCycleStore) {
+	h.credits = svc
+	h.creditCycles = cycles
 }
 
 func NewUploadHandler(s storage.AudioStorage, m storage.MetadataStorage, q *audio.QueueManager, redisURL string) *UploadHandler {
@@ -88,15 +107,21 @@ func (h *UploadHandler) GetPresignedUploadURL(c *gin.Context) {
 	// Validate file using your existing validation logic
 	if err := h.validateFile(mockHeader, currentUser.SubscriptionTier); err != nil {
 		log.Printf("GetPresignedUploadURL: File validation failed: %v", err)
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	// Check upload limits using your existing logic
-	if err := h.checkUploadLimits(c, currentUser); err != nil {
+		if !h.presignCreditsFallback(c, currentUser, filename, filesize) {
+			if !c.Writer.Written() {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			}
+			return
+		}
+	} else if err := h.checkUploadLimits(c, currentUser); err != nil {
+		// Check upload limits using your existing logic
 		log.Printf("GetPresignedUploadURL: Upload limit check failed: %v", err)
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-		return
+		if !h.presignCreditsFallback(c, currentUser, filename, filesize) {
+			if !c.Writer.Written() {
+				c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+			}
+			return
+		}
 	}
 
 	// Determine file format
@@ -225,16 +250,31 @@ func (h *UploadHandler) ConfirmUpload(c *gin.Context) {
 		return
 	}
 
+	// Decide who pays (credits enabled only). Empty source = column default 'legacy'.
+	var billing credits.BillingDecision
+	if h.credits != nil {
+		var ok bool
+		billing, ok = h.resolveConfirmBilling(c, currentUser, audioFile, key)
+		if !ok {
+			h.cleanup(c, fileID, fileFormat)
+			return
+		}
+		if billing.Source == credits.SourceCredits {
+			isPremium = true // all formats, original output format, priority queue
+		}
+	}
+
 	// Prepare job for queueing
 	jobID := generateID()
 
 	job := &storage.ProcessingJob{
-		ID:          jobID,
-		AudioFileID: fileID,
-		UserID:      userIDFromContext,
-		Status:      "queued",
-		TargetLUFS:  &targetLUFS,
-		CreatedAt:   time.Now(),
+		ID:            jobID,
+		AudioFileID:   fileID,
+		UserID:        userIDFromContext,
+		Status:        "queued",
+		TargetLUFS:    &targetLUFS,
+		CreatedAt:     time.Now(),
+		BillingSource: billing.Source,
 	}
 
 	log.Printf("ConfirmUpload: Creating job record for file %s with jobID %s and UserID '%s'", fileID, jobID, job.UserID)
@@ -258,9 +298,26 @@ func (h *UploadHandler) ConfirmUpload(c *gin.Context) {
 		NoiseReduction: noiseReduction,
 	}
 
+	if billing.Source == credits.SourceCredits {
+		task.BillingSource = credits.SourceCredits
+		if err := h.credits.ChargeForJob(c.Request.Context(), userIDFromContext, jobID, 0, billing.CostUnits); err != nil {
+			log.Printf("ConfirmUpload: Failed to reserve %d units for job %s: %v", billing.CostUnits, jobID, err)
+			h.cleanup(c, fileID, fileFormat)
+			if errors.Is(err, storage.ErrInsufficientCredits) {
+				h.respondNotEnoughCredits(c, userIDFromContext, billing.CostUnits)
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reserve credits"})
+			return
+		}
+	}
+
 	log.Printf("ConfirmUpload: Enqueueing processing task for job %s", jobID)
 	if err := h.queue.EnqueueProcessing(c.Request.Context(), task); err != nil {
 		log.Printf("ConfirmUpload: Failed to queue processing task for job %s: %v", jobID, err)
+		if billing.Source == credits.SourceCredits {
+			h.refundJob(c.Request.Context(), userIDFromContext, jobID, 0)
+		}
 		h.cleanup(c, fileID, fileFormat)
 		h.returnError(c, "Failed to queue processing")
 		return
@@ -573,6 +630,12 @@ func (h *UploadHandler) GetStatus(c *gin.Context) {
 				}
 			}
 
+			if status == "completed" && h.credits != nil {
+				if job, err := h.metadata.GetJobByFileID(c.Request.Context(), fileID); err == nil {
+					h.addCreditsUsed(c.Request.Context(), job, response)
+				}
+			}
+
 			c.JSON(http.StatusOK, response)
 			return
 		}
@@ -614,6 +677,10 @@ func (h *UploadHandler) GetStatus(c *gin.Context) {
 		response["error"] = *job.ErrorMessage
 	}
 
+	if job.Status == "completed" && h.credits != nil {
+		h.addCreditsUsed(c.Request.Context(), job, response)
+	}
+
 	c.JSON(http.StatusOK, response)
 }
 
@@ -626,7 +693,7 @@ func (h *UploadHandler) RetryJob(c *gin.Context) {
 
 	// Get the job to verify it exists and get its status
 	job, err := h.metadata.GetJobByFileID(c.Request.Context(), fileID)
-	if err != nil {
+	if err != nil || !ownsJob(c, job) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Job not found"})
 		return
 	}
@@ -648,6 +715,18 @@ func (h *UploadHandler) RetryJob(c *gin.Context) {
 	// Determine if user is premium (tier 2 = Premium, tier 3 = Professional)
 	isPremium := user.SubscriptionTier >= 2
 
+	// Credit-paid jobs reserve again under a new cycle before re-enqueueing.
+	creditJob := job.BillingSource == credits.SourceCredits && h.credits != nil
+	creditCycle := job.CreditCycle
+	if creditJob {
+		isPremium = true
+		var ok bool
+		creditCycle, ok = h.rechargeForRetry(c, job, fileID)
+		if !ok {
+			return
+		}
+	}
+
 	// Default to precise mode for retry (we don't store this in the job)
 	processingMode := audio.ModePrecise
 
@@ -666,10 +745,17 @@ func (h *UploadHandler) RetryJob(c *gin.Context) {
 		IsPremium:      isPremium,
 		ProcessingMode: processingMode,
 	}
+	if creditJob {
+		task.BillingSource = credits.SourceCredits
+		task.CreditCycle = creditCycle
+	}
 
 	log.Printf("RetryJob: Re-enqueueing processing task for job %s (file %s)", job.ID, fileID)
 	if err := h.queue.EnqueueProcessing(c.Request.Context(), task); err != nil {
 		log.Printf("RetryJob: Failed to re-queue processing task for job %s: %v", job.ID, err)
+		if creditJob {
+			h.refundJob(c.Request.Context(), job.UserID, job.ID, creditCycle)
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retry job"})
 		return
 	}
@@ -707,7 +793,7 @@ func (h *UploadHandler) CancelJob(c *gin.Context) {
 
 	// Get the job to verify it exists and get its status
 	job, err := h.metadata.GetJobByFileID(c.Request.Context(), fileID)
-	if err != nil {
+	if err != nil || !ownsJob(c, job) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Job not found"})
 		return
 	}
@@ -752,6 +838,10 @@ func (h *UploadHandler) CancelJob(c *gin.Context) {
 		return
 	}
 
+	if job.BillingSource == credits.SourceCredits && h.credits != nil {
+		h.refundJob(c.Request.Context(), job.UserID, job.ID, job.CreditCycle)
+	}
+
 	// Update audio file status
 	if err := h.metadata.UpdateStatus(c.Request.Context(), fileID, "cancelled"); err != nil {
 		log.Printf("Failed to update file status to cancelled for %s: %v", fileID, err)
@@ -770,6 +860,17 @@ func (h *UploadHandler) CancelJob(c *gin.Context) {
 		"status":  "cancelled",
 		"message": "Job cancelled successfully",
 	})
+}
+
+// ownsJob reports whether the logged-in user owns job. Unknown and foreign jobs
+// both answer 404 so file IDs can't be probed.
+func ownsJob(c *gin.Context, job *storage.ProcessingJob) bool {
+	u, ok := c.Get("user")
+	if !ok {
+		return false
+	}
+	user, ok := u.(*storage.User)
+	return ok && job.UserID != "" && job.UserID == user.ID
 }
 
 func (h *UploadHandler) checkUploadLimits(c *gin.Context, user *storage.User) error {

@@ -28,6 +28,7 @@ import (
 	"github.com/simonlewi/levelmix/core/internal/credits"
 	"github.com/simonlewi/levelmix/core/internal/handlers"
 	"github.com/simonlewi/levelmix/pkg/email"
+	"github.com/simonlewi/levelmix/pkg/storage"
 )
 
 func run() {
@@ -80,9 +81,22 @@ func run() {
 		}
 	}
 
+	// Credits (CREDITS_ENABLED). nil keeps every credits code path off.
+	var creditsService *credits.Service
+	var creditStore *ee_storage.TursoStorage
+	if os.Getenv("CREDITS_ENABLED") == "true" {
+		if ts, ok := metadataStorage.(*ee_storage.TursoStorage); ok {
+			creditStore = ts
+			creditsService = credits.NewService(ts)
+		} else {
+			log.Println("Warning: CREDITS_ENABLED but metadataStorage is not *TursoStorage; credits stay off")
+		}
+	}
+
 	// Initialize payment service
 	// Note: metadataStorage is actually a *TursoStorage which implements PaymentStorage
 	var paymentHandlers *payment_handlers.PaymentHandlers
+	var packPricer handlers.PackPricer
 
 	paymentConfig, err := ee_payment.LoadConfigFromEnv()
 	if err != nil {
@@ -107,8 +121,11 @@ func run() {
 				})
 				defer notificationQueueClient.Close()
 				paymentHandlers = payment_handlers.NewPaymentHandlers(paymentService, tursoStorage, emailService, notificationQueueClient)
-				if os.Getenv("CREDITS_ENABLED") == "true" {
-					paymentHandlers.EnableCredits(credits.NewService(tursoStorage), tursoStorage)
+				if creditsService != nil {
+					paymentHandlers.EnableCredits(creditsService, tursoStorage)
+					if p, ok := paymentService.(handlers.PackPricer); ok {
+						packPricer = p
+					}
 					log.Println("Credits enabled")
 				}
 			}
@@ -133,6 +150,12 @@ func run() {
 	verificationHandler := ee_auth.NewVerificationHandler(metadataStorage)
 	healthHandler := handlers.NewHealthHandler(metadataStorage, os.Getenv("REDIS_URL"))
 	cookieHandler := handlers.NewCookieHandler(metadataStorage)
+	if creditsService != nil {
+		uploadHandler.EnableCredits(creditsService, creditStore)
+		dashboardHandler.EnableCredits(creditsService)
+		pricingHandler.EnableCredits(creditsService, packPricer)
+		accountHandler.EnableCredits()
+	}
 
 	// Initialize auth
 	authMiddleware := ee_auth.NewMiddleware(metadataStorage)
@@ -227,8 +250,6 @@ func run() {
 	r.POST("/reset-password", passwordRecoveryHandler.HandleResetPassword)
 	r.POST("/verify-email/reject", verificationHandler.HandleReject)
 	r.GET("/status/:id", uploadHandler.GetStatus)
-	r.POST("/cancel/:id", uploadHandler.CancelJob)
-	r.POST("/retry/:id", uploadHandler.RetryJob)
 	r.GET("/download/:id", downloadHandler.HandleDownload)
 
 	// Public routes with template context
@@ -284,6 +305,9 @@ func run() {
 
 			if user, exists := c.Get("user"); exists {
 				templateData["user"] = user
+				if u, ok := user.(*storage.User); ok {
+					uploadHandler.AddUploadPageCreditData(c, u, templateData)
+				}
 			}
 
 			c.HTML(http.StatusOK, "upload.html", templateData)
@@ -291,6 +315,8 @@ func run() {
 		protected.GET("/api/presigned-upload", uploadHandler.GetPresignedUploadURL)
 		protected.POST("/api/confirm-upload", uploadHandler.ConfirmUpload)
 		protected.POST("/upload", uploadHandler.HandleUpload)
+		protected.POST("/cancel/:id", uploadHandler.CancelJob)
+		protected.POST("/retry/:id", uploadHandler.RetryJob)
 
 		protected.GET("/dashboard", dashboardHandler.ShowDashboard)
 		protected.GET("/account/delete", accountHandler.ShowDeleteConfirmation)

@@ -7,11 +7,18 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/simonlewi/levelmix/core/internal/credits"
 	"github.com/simonlewi/levelmix/pkg/storage"
 )
 
 type DashboardHandler struct {
 	metadata storage.MetadataStorage
+	credits  *credits.Service // nil unless CREDITS_ENABLED
+}
+
+// EnableCredits adds the credit balance and ledger to the dashboard.
+func (h *DashboardHandler) EnableCredits(svc *credits.Service) {
+	h.credits = svc
 }
 
 func NewDashboardHandler(metadata storage.MetadataStorage) *DashboardHandler {
@@ -107,7 +114,7 @@ func (h *DashboardHandler) ShowDashboard(c *gin.Context) {
 		}
 	}
 
-	c.HTML(http.StatusOK, "dashboard.html", GetTemplateData(c, gin.H{
+	data := gin.H{
 		"CurrentPage":                    "dashboard",
 		"PageTitle":                      "Dashboard",
 		"user":                           user,
@@ -121,7 +128,57 @@ func (h *DashboardHandler) ShowDashboard(c *gin.Context) {
 		"processingTime":                 formatDuration(stats.TotalProcessingTimeSeconds),
 		"processingTimeRemainingSeconds": processingTimeRemaining,
 		"processingTimePercent":          processingTimePercent,
-	}))
+	}
+	if h.credits != nil {
+		h.addCreditData(c, user.ID, data)
+	}
+	c.HTML(http.StatusOK, "dashboard.html", GetTemplateData(c, data))
+}
+
+type creditEntryView struct {
+	Date  string
+	Label string
+	Delta string
+}
+
+var creditKindLabels = map[string]string{
+	credits.KindPurchase:     "Credits purchased",
+	credits.KindReserve:      "File processing",
+	credits.KindRelease:      "Returned (processing failed or cancelled)",
+	credits.KindGrant:        "Credits added",
+	credits.KindTaskReward:   "Credits added",
+	credits.KindRefundManual: "Refund",
+	credits.KindAdjust:       "Adjustment",
+}
+
+func (h *DashboardHandler) addCreditData(c *gin.Context, userID string, data gin.H) {
+	ctx := c.Request.Context()
+	balance, err := h.credits.Balance(ctx, userID)
+	if err != nil {
+		log.Printf("Dashboard: credit balance for %s: %v", userID, err)
+	}
+	entries, err := h.credits.RecentEntries(ctx, userID, 20)
+	if err != nil {
+		log.Printf("Dashboard: credit ledger for %s: %v", userID, err)
+	}
+	views := make([]creditEntryView, 0, len(entries))
+	for _, e := range entries {
+		delta := formatCredits(e.DeltaUnits)
+		if e.DeltaUnits > 0 {
+			delta = "+" + delta
+		}
+		views = append(views, creditEntryView{
+			Date:  e.CreatedAt.Format("2 Jan 2006"),
+			Label: creditKindLabels[e.Kind],
+			Delta: delta,
+		})
+	}
+	data["CreditsEnabled"] = true
+	data["creditBalance"] = formatCredits(balance)
+	data["creditBalanceUnits"] = balance
+	data["creditAudio"] = formatMediaTime(balance)     // audio: 1 unit per second
+	data["creditVideo"] = formatMediaTime(balance / 3) // video: 3 units per second
+	data["creditEntries"] = views
 }
 
 // GetHistory returns the user's processing history (for HTMX pagination)
