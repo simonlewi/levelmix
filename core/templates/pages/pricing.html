@@ -111,12 +111,9 @@
         </div>
 
         <p class="text-center text-text-tertiary text-sm mt-8">
-            1 credit = 3 minutes of audio. Prices in
-            <a href="?cur=eur" class="underline{{if eq .Currency "eur"}} text-text-primary{{end}}">EUR</a> &middot;
-            <a href="?cur=sek" class="underline{{if eq .Currency "sek"}} text-text-primary{{end}}">SEK</a> &middot;
-            <a href="?cur=usd" class="underline{{if eq .Currency "usd"}} text-text-primary{{end}}">USD</a>
+            1 credit = 3 minutes of audio.
         </p>
-        {{if .IsLoggedIn}}
+        {{if .IsSubscriber}}
         <p class="text-center text-text-secondary text-sm mt-4">
             Already subscribed? <a href="/dashboard#account-settings" class="text-arctic underline">Manage your plan</a>
         </p>

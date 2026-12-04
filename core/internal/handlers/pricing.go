@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/simonlewi/levelmix/core/internal/credits"
+	"github.com/simonlewi/levelmix/pkg/storage"
 )
 
 // PackPricer returns a Stripe price's amounts in minor units per currency
@@ -29,6 +30,7 @@ type PricingHandler struct {
 	// nil unless CREDITS_ENABLED
 	credits *credits.Service
 	pricer  PackPricer // nil when Stripe is not configured; packs then show without a price
+	users   storage.MetadataStorage
 
 	mu    sync.Mutex
 	cache map[string]cachedAmounts // by Stripe price ID
@@ -39,9 +41,10 @@ func NewPricingHandler() *PricingHandler {
 }
 
 // EnableCredits switches /pricing to the credits-first page.
-func (h *PricingHandler) EnableCredits(svc *credits.Service, pricer PackPricer) {
+func (h *PricingHandler) EnableCredits(svc *credits.Service, pricer PackPricer, users storage.MetadataStorage) {
 	h.credits = svc
 	h.pricer = pricer
+	h.users = users
 	h.cache = map[string]cachedAmounts{}
 }
 
@@ -56,6 +59,7 @@ func (h *PricingHandler) ShowPricing(c *gin.Context) {
 		templateData["CreditsEnabled"] = true
 		templateData["Currency"] = cur
 		templateData["CreditPacks"] = h.packViews(c.Request.Context(), cur)
+		templateData["IsSubscriber"] = h.isSubscriber(c)
 	}
 
 	// IMPORTANT: Use GetTemplateData to add common variables like IsLoggedIn
@@ -159,4 +163,19 @@ func formatMediaTime(seconds int64) string {
 		return strings.TrimSuffix(s, ".0") + " h"
 	}
 	return strconv.FormatInt(seconds/60, 10) + " min"
+}
+
+// isSubscriber reports whether the logged-in user has a paid plan (tier 2 or 3).
+// Cancelling in the Stripe portal resets the tier to free via the subscription webhook.
+func (h *PricingHandler) isSubscriber(c *gin.Context) bool {
+	userID, ok := c.Get("UserID")
+	if !ok || userID == "" {
+		return false
+	}
+	user, err := h.users.GetUser(c.Request.Context(), userID.(string))
+	if err != nil {
+		log.Printf("pricing: get user: %v", err)
+		return false
+	}
+	return user.SubscriptionTier > 1
 }

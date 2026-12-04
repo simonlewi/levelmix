@@ -153,7 +153,7 @@ func run() {
 	if creditsService != nil {
 		uploadHandler.EnableCredits(creditsService, creditStore)
 		dashboardHandler.EnableCredits(creditsService)
-		pricingHandler.EnableCredits(creditsService, packPricer)
+		pricingHandler.EnableCredits(creditsService, packPricer, metadataStorage)
 		accountHandler.EnableCredits()
 	}
 
