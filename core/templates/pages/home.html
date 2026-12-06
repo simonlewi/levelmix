@@ -50,7 +50,7 @@
             </div>
             <h3 class="font-bold text-arctic text-xl mb-4">1. Upload</h3>
             <p class="text-text-secondary leading-relaxed">
-                Drag in your mix, live set, or podcast episode. MP3 up to 300MB free — larger files on paid plans.
+                {{if .CreditsEnabled}}Drag in your mix, live set, or podcast episode. MP3 up to 300MB free — WAV, FLAC and files up to 5GB with credits.{{else}}Drag in your mix, live set, or podcast episode. MP3 up to 300MB free — larger files on paid plans.{{end}}
             </p>
         </article>
 
@@ -177,8 +177,79 @@
 <section class="py-24 px-8 md:px-24 bg-surface-container-low">
     <div class="text-center mb-16">
         <h2 class="font-bold text-[1.75rem] text-text-primary mb-4" data-animate="up">Simple, Honest Pricing</h2>
+        {{if .CreditsEnabled}}
+        <p class="text-text-secondary">Start free. Buy credits when you need more. They don't expire.</p>
+        {{else}}
         <p class="text-text-secondary">Precision tools for every stage of your career.</p>
+        {{end}}
     </div>
+    {{if .CreditsEnabled}}
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl mx-auto">
+
+        <!-- Free -->
+        <div class="bg-surface p-10 rounded-xl flex flex-col hover-lift" data-animate="up" data-delay="0">
+            <div class="mb-8">
+                <h4 class="label-sm text-text-tertiary mb-2">Free</h4>
+                <p class="text-text-secondary text-sm mt-4">Perfect for trying out LevelMix</p>
+            </div>
+            <ul class="space-y-4 mb-10 flex-grow text-sm text-text-secondary">
+                <li class="flex items-center gap-3">
+                    <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                    2 hours processing/month
+                </li>
+                <li class="flex items-center gap-3">
+                    <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                    MP3 up to 300MB
+                </li>
+                <li class="flex items-center gap-3">
+                    <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                    All presets
+                </li>
+            </ul>
+            <a href="/upload" class="btn-ghost text-center" style="text-decoration: none; padding: 0.75rem 1.25rem;">
+                Get Started
+            </a>
+        </div>
+
+        {{range $i, $p := .CreditPacks}}
+        <div class="bg-surface p-10 rounded-xl flex flex-col hover-lift{{if eq $p.ID "standard"}} card-premium relative{{end}}"{{if ne $p.ID "standard"}} style="border: 1px solid rgba(74,138,199,0.2);"{{end}} data-animate="up" data-delay="{{if eq $i 0}}120{{else}}240{{end}}">
+            {{if eq $p.ID "standard"}}
+            <div class="absolute -top-3 left-1/2 -translate-x-1/2 bg-sand text-[#1A1A17] label-sm px-4 py-1 rounded-full" style="font-size: 0.625rem;">
+                Best value
+            </div>
+            {{end}}
+            <div class="mb-8">
+                <h4 class="label-sm {{if eq $p.ID "standard"}}text-sand{{else}}text-arctic{{end}} mb-2">{{$p.Name}}</h4>
+                <p class="text-text-secondary text-sm mt-4">{{$p.Credits}} credits &middot; {{$p.AudioHours}} of audio</p>
+                {{if $p.Price}}
+                <div class="mt-4">
+                    <span class="text-3xl font-bold text-text-primary">{{$p.Price}}</span>
+                    <span class="text-text-tertiary text-sm ml-2">{{if $p.InclVAT}}incl. VAT{{else}}one-time{{end}}</span>
+                </div>
+                {{end}}
+            </div>
+            <ul class="space-y-4 mb-10 flex-grow text-sm text-text-secondary">
+                <li class="flex items-center gap-3">
+                    <span class="material-symbols-outlined {{if eq $p.ID "standard"}}text-sand{{else}}text-arctic{{end}}" style="font-size: 18px;">check</span>
+                    <strong>{{$p.AudioHours}}</strong> of audio
+                </li>
+                <li class="flex items-center gap-3">
+                    <span class="material-symbols-outlined {{if eq $p.ID "standard"}}text-sand{{else}}text-arctic{{end}}" style="font-size: 18px;">check</span>
+                    MP3, WAV, and FLAC up to 5GB
+                </li>
+                <li class="flex items-center gap-3">
+                    <span class="material-symbols-outlined {{if eq $p.ID "standard"}}text-sand{{else}}text-arctic{{end}}" style="font-size: 18px;">check</span>
+                    Credits don't expire
+                </li>
+            </ul>
+            <a href="/pricing#credits" class="{{if eq $p.ID "standard"}}btn-sand{{else}}btn-arctic{{end}} text-center" style="text-decoration: none; padding: 0.75rem 1.25rem;">
+                Buy credits
+            </a>
+        </div>
+        {{end}}
+
+    </div>
+    {{else}}
     <div class="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl mx-auto">
 
         <!-- Free -->
@@ -260,6 +331,7 @@
         </div>
 
     </div>
+    {{end}}
     <div class="text-center mt-12">
         <a href="/pricing" class="text-arctic font-bold text-sm hover:underline inline-flex items-center gap-2">
             View full pricing details

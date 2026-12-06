@@ -68,6 +68,22 @@ func (h *PricingHandler) ShowPricing(c *gin.Context) {
 	c.HTML(http.StatusOK, "pricing.html", templateData)
 }
 
+// ShowHome renders the home page. With credits on, its pricing preview shows the packs.
+func (h *PricingHandler) ShowHome(c *gin.Context) {
+	templateData := gin.H{
+		"CurrentPage": "home",
+	}
+
+	if h.credits != nil {
+		cur := displayCurrency(c.Query("cur"), c.GetHeader("CF-IPCountry"))
+		templateData["CreditsEnabled"] = true
+		templateData["Currency"] = cur
+		templateData["CreditPacks"] = h.packViews(c.Request.Context(), cur)
+	}
+
+	c.HTML(http.StatusOK, "home.html", GetTemplateData(c, templateData))
+}
+
 type creditPackView struct {
 	ID         string
 	Name       string

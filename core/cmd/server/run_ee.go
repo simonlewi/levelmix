@@ -276,11 +276,7 @@ func run() {
 	publicOpen.Use(handlers.TemplateContext(GitCommit))
 	publicOpen.Use(authMiddleware.TemplateContext())
 	{
-		publicOpen.GET("/", func(c *gin.Context) {
-			c.HTML(http.StatusOK, "home.html", handlers.GetTemplateData(c, gin.H{
-				"CurrentPage": "home",
-			}))
-		})
+		publicOpen.GET("/", pricingHandler.ShowHome)
 
 		publicOpen.GET("/about", aboutHandler.ShowAbout)
 		publicOpen.GET("/pricing", pricingHandler.ShowPricing)
