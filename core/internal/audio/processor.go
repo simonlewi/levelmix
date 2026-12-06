@@ -194,6 +194,11 @@ func (p *Processor) HandleAudioProcess(ctx context.Context, t *asynq.Task) (err 
 		return fmt.Errorf("failed to retrieve job %s: %w", task.JobID, err)
 	}
 
+	if reason := staleTaskReason(task, job); reason != "" {
+		log.Printf("[INFO] Job %s skipped: %s", task.JobID, reason)
+		return nil
+	}
+
 	// Track cleanup operations
 	var cleanupFiles []string
 	defer func() {
@@ -374,6 +379,21 @@ ProcessingComplete:
 	log.Printf("[INFO] Job %s completed in %.1fs", task.JobID, duration.Seconds())
 
 	return nil
+}
+
+// staleTaskReason says why a task must not run, or "" if it may. A task can outlive
+// its job: cancelled while queued, failed and refunded by the credits sweeper, or
+// replaced by a manual retry under a newer credit cycle. Running it would process
+// work the user was refunded for, or process the same job twice.
+func staleTaskReason(task ProcessTask, job *storage.ProcessingJob) string {
+	switch job.Status {
+	case "failed", "cancelled", "completed":
+		return "job already " + job.Status
+	}
+	if task.BillingSource == credits.SourceCredits && task.CreditCycle < job.CreditCycle {
+		return fmt.Sprintf("credit cycle %d replaced by %d", task.CreditCycle, job.CreditCycle)
+	}
+	return ""
 }
 
 func (p *Processor) failJob(ctx context.Context, job *storage.ProcessingJob, fileID string, err error) error {

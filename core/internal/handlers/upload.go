@@ -750,24 +750,34 @@ func (h *UploadHandler) RetryJob(c *gin.Context) {
 		task.CreditCycle = creditCycle
 	}
 
-	log.Printf("RetryJob: Re-enqueueing processing task for job %s (file %s)", job.ID, fileID)
-	if err := h.queue.EnqueueProcessing(c.Request.Context(), task); err != nil {
-		log.Printf("RetryJob: Failed to re-queue processing task for job %s: %v", job.ID, err)
-		if creditJob {
-			h.refundJob(c.Request.Context(), job.UserID, job.ID, creditCycle)
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retry job"})
-		return
-	}
-
-	// Update job status back to queued
+	// Update job status back to queued before enqueueing: the worker skips
+	// tasks whose job is still failed.
+	prevErr, prevCompletedAt := job.ErrorMessage, job.CompletedAt
 	job.Status = "queued"
 	job.ErrorMessage = nil
 	job.CompletedAt = nil
 
 	if err := h.metadata.UpdateJob(c.Request.Context(), job); err != nil {
 		log.Printf("RetryJob: Failed to update job status to queued for %s: %v", job.ID, err)
+		if creditJob {
+			h.refundJob(c.Request.Context(), job.UserID, job.ID, creditCycle)
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update job status"})
+		return
+	}
+
+	log.Printf("RetryJob: Re-enqueueing processing task for job %s (file %s)", job.ID, fileID)
+	if err := h.queue.EnqueueProcessing(c.Request.Context(), task); err != nil {
+		log.Printf("RetryJob: Failed to re-queue processing task for job %s: %v", job.ID, err)
+		if creditJob {
+			h.refundJob(c.Request.Context(), job.UserID, job.ID, creditCycle)
+		}
+		job.Status = "failed"
+		job.ErrorMessage, job.CompletedAt = prevErr, prevCompletedAt
+		if err := h.metadata.UpdateJob(c.Request.Context(), job); err != nil {
+			log.Printf("RetryJob: Failed to restore failed status for %s: %v", job.ID, err)
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retry job"})
 		return
 	}
 

@@ -61,10 +61,13 @@ func run() {
 
 	processor := audio.NewProcessor(audioStorage, metadataStorage, os.Getenv("REDIS_URL"))
 
-	// Credits: refund credit-paid jobs that fail for good (CREDITS_ENABLED only).
+	// Credits: refund credit-paid jobs that fail for good, and sweep reservations
+	// of jobs that never finish (CREDITS_ENABLED only).
+	var creditSweeper *credits.Sweeper
 	if os.Getenv("CREDITS_ENABLED") == "true" {
 		if ts, ok := metadataStorage.(*ee_storage.TursoStorage); ok {
 			processor.EnableCreditRefunds(credits.NewService(ts).RefundForJob)
+			creditSweeper = credits.NewSweeper(ts, ts)
 			log.Println("Credit refunds enabled in worker")
 		} else {
 			log.Println("Warning: CREDITS_ENABLED but metadataStorage is not *TursoStorage; worker credit refunds off")
@@ -120,6 +123,29 @@ func run() {
 		}
 	}
 
+	// Credits sweeper: every 15 min, release reservations of jobs that failed,
+	// were cancelled or are stuck (credits.StuckAfter). Low-weight queue.
+	var creditsScheduler *asynq.Scheduler
+	if creditSweeper != nil {
+		mux.HandleFunc(credits.TypeSweep, creditSweeper.HandleTask)
+
+		creditsScheduler = asynq.NewScheduler(
+			asynq.RedisClientOpt{
+				Addr:     os.Getenv("REDIS_URL"),
+				Password: os.Getenv("REDIS_PASSWORD"),
+			},
+			nil,
+		)
+		if _, err := creditsScheduler.Register("*/15 * * * *", asynq.NewTask(credits.TypeSweep, nil),
+			asynq.Queue(payment_handlers.QueueNotifications)); err != nil {
+			log.Printf("Failed to register credits sweep schedule: %v", err)
+		} else if err := creditsScheduler.Start(); err != nil {
+			log.Printf("Failed to start credits sweep scheduler: %v", err)
+		} else {
+			log.Println("Credits sweep scheduler started (every 15 min)")
+		}
+	}
+
 	// Graceful shutdown
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
@@ -136,6 +162,9 @@ func run() {
 	log.Println("Shutting down worker...")
 	if marketingScheduler != nil {
 		marketingScheduler.Shutdown()
+	}
+	if creditsScheduler != nil {
+		creditsScheduler.Shutdown()
 	}
 	srv.Shutdown()
 }

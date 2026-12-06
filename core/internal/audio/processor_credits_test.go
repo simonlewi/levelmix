@@ -99,3 +99,40 @@ func TestProcessTaskPayloadUnchangedWithoutCredits(t *testing.T) {
 		t.Fatal("credit_cycle present in non-credit payload")
 	}
 }
+
+func TestStaleTaskReason(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		status    string
+		billing   string
+		taskCycle int
+		jobCycle  int
+		skip      bool
+	}{
+		{"queued runs", "queued", "", 0, 0, false},
+		{"processing (asynq retry) runs", "processing", "credits", 1, 1, false},
+		{"failed skipped", "failed", "credits", 0, 0, true},
+		{"cancelled skipped", "cancelled", "", 0, 0, true},
+		{"completed skipped", "completed", "", 0, 0, true},
+		{"older credit cycle skipped", "queued", "credits", 0, 1, true},
+		{"cycle ignored for non-credit jobs", "queued", "", 0, 1, false},
+	} {
+		task := ProcessTask{BillingSource: c.billing, CreditCycle: c.taskCycle}
+		job := &storage.ProcessingJob{Status: c.status, CreditCycle: c.jobCycle}
+		if got := staleTaskReason(task, job) != ""; got != c.skip {
+			t.Errorf("%s: skip=%v, want %v", c.name, got, c.skip)
+		}
+	}
+}
+
+func TestHandleAudioProcessSkipsEndedJob(t *testing.T) {
+	meta := &fakeJobMeta{job: &storage.ProcessingJob{ID: "j1", Status: "failed", BillingSource: "credits", CreditCycle: 2}}
+	p := &Processor{metadataStorage: meta}
+	b, _ := json.Marshal(ProcessTask{JobID: "j1", FileID: "f1", UserID: "u1", TargetLUFS: -14, BillingSource: "credits", CreditCycle: 2})
+	if err := p.HandleAudioProcess(context.Background(), asynq.NewTask(TypeAudioProcess, b)); err != nil {
+		t.Fatalf("err = %v, want nil (skipped)", err)
+	}
+	if meta.job.Status != "failed" {
+		t.Fatalf("status = %q, want failed (untouched)", meta.job.Status)
+	}
+}

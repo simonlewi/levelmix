@@ -97,8 +97,22 @@ func (f *fakeStore) GetPack(_ context.Context, id string) (*storage.CreditPack, 
 	return nil, nil
 }
 
-func (f *fakeStore) ListOpenReservations(context.Context, time.Time) ([]storage.CreditEntry, error) {
-	panic("not used in PR 1 tests")
+func (f *fakeStore) ListOpenReservations(_ context.Context, olderThan time.Time) ([]storage.CreditEntry, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	released := map[string]bool{}
+	for _, x := range f.ledger {
+		if x.Kind == KindRelease {
+			released[x.Ref] = true
+		}
+	}
+	var out []storage.CreditEntry
+	for _, x := range f.ledger {
+		if x.Kind == KindReserve && x.CreatedAt.Before(olderThan) && !released[x.Ref] {
+			out = append(out, x)
+		}
+	}
+	return out, nil
 }
 
 func TestServiceFakeStore(t *testing.T) {
