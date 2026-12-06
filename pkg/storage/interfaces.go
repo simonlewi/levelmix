@@ -102,7 +102,7 @@ type CreditStorage interface {
 	ListPacks(ctx context.Context) ([]CreditPack, error)
 	// GetPack returns (nil, nil) when the pack does not exist.
 	GetPack(ctx context.Context, id string) (*CreditPack, error)
-	ListOpenReservations(ctx context.Context, olderThan time.Time) ([]CreditEntry, error) // reserve w/o matching release
+	ListOpenReservations(ctx context.Context, olderThan time.Time) ([]CreditEntry, error) // reserve w/o matching release, excluding jobs completed in that cycle and deleted users
 }
 
 // StorageFactory creates storage instances
