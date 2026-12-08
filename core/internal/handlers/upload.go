@@ -177,16 +177,15 @@ func (h *UploadHandler) ConfirmUpload(c *gin.Context) {
 	}
 
 	userIDFromContext := currentUser.ID
-	userTier := currentUser.SubscriptionTier
 	isPremium := currentUser.SubscriptionTier > 1
 
 	log.Printf("ConfirmUpload: User %s confirming upload for file %s", userIDFromContext, fileID)
 
-	// Get target LUFS
-	targetLUFS, err := h.parseTargetLUFS(c.PostForm("target_lufs"))
+	// Get target LUFS from the selected preset
+	targetLUFS, err := presetTargetLUFS(c.PostForm("preset"))
 	if err != nil {
-		log.Printf("ConfirmUpload: LUFS parsing failed: %v", err)
-		h.returnError(c, err.Error())
+		log.Printf("ConfirmUpload: preset parsing failed: %v", err)
+		h.returnError(c, "Invalid preset selected")
 		return
 	}
 
@@ -204,13 +203,6 @@ func (h *UploadHandler) ConfirmUpload(c *gin.Context) {
 	}
 
 	log.Printf("ConfirmUpload: Processing mode selected: %s", processingMode)
-
-	// Validate custom LUFS usage - only Premium/Pro users can use custom values
-	if h.isCustomLUFS(targetLUFS) && userTier < 2 {
-		log.Printf("ConfirmUpload: Custom LUFS attempted by non-premium user (Tier: %d)", userTier)
-		h.returnError(c, "Custom LUFS targets are only available for Premium and Professional users")
-		return
-	}
 
 	// Verify file actually exists in S3
 	fileFormat := getFileExtension(originalFilename)
@@ -422,11 +414,11 @@ func (h *UploadHandler) HandleUpload(c *gin.Context) {
 	// Generate unique file ID
 	fileID := generateID()
 
-	// Get target LUFS
-	targetLUFS, err := h.parseTargetLUFS(c.PostForm("target_lufs"))
+	// Get target LUFS from the selected preset
+	targetLUFS, err := presetTargetLUFS(c.PostForm("preset"))
 	if err != nil {
-		log.Printf("UploadHandler: LUFS parsing failed: %v", err)
-		h.returnError(c, err.Error())
+		log.Printf("UploadHandler: preset parsing failed: %v", err)
+		h.returnError(c, "Invalid preset selected")
 		return
 	}
 
@@ -444,13 +436,6 @@ func (h *UploadHandler) HandleUpload(c *gin.Context) {
 	}
 
 	log.Printf("UploadHandler: Processing mode selected: %s", processingMode)
-
-	// Validate custom LUFS usage - only Premium/Pro users can use custom values
-	if h.isCustomLUFS(targetLUFS) && userTier < 2 {
-		log.Printf("UploadHandler: Custom LUFS attempted by non-premium user (Tier: %d)", userTier)
-		h.returnError(c, "Custom LUFS targets are only available for Premium and Professional users")
-		return
-	}
 
 	// Open uploaded file
 	file, err := fileHeader.Open()
@@ -980,29 +965,13 @@ func (h *UploadHandler) generateProcessingHTML(fileID, jobID string) string {
 		</div>`, fileID, jobID)
 }
 
-// parseTargetLUFS parses and validates the target LUFS value
-func (h *UploadHandler) parseTargetLUFS(lufsStr string) (float64, error) {
-	if lufsStr == "" {
+// presetTargetLUFS maps the selected preset to its LUFS target.
+// An empty preset falls back to the default (DJ Mix).
+func presetTargetLUFS(preset string) (float64, error) {
+	if preset == "" {
 		return audio.DefaultLUFS, nil
 	}
-
-	// Handle "custom" value - this shouldn't happen with the new frontend,
-	// but keeping for backwards compatibility
-	if lufsStr == "custom" {
-		return audio.DefaultLUFS, nil
-	}
-
-	parsed, err := strconv.ParseFloat(lufsStr, 64)
-	if err != nil {
-		return 0, fmt.Errorf("invalid LUFS value: %s", lufsStr)
-	}
-
-	// Validate LUFS range (expanded range for custom values)
-	if parsed < -30 || parsed > -2 {
-		return 0, fmt.Errorf("LUFS target must be between -30 and -2, got %.1f", parsed)
-	}
-
-	return parsed, nil
+	return audio.GetPresetLUFS(preset)
 }
 
 // cleanup removes uploaded file, processed file, and metadata on error
@@ -1107,18 +1076,6 @@ func getProgressFromStatus(status string) int {
 	default:
 		return 0
 	}
-}
-
-func (h *UploadHandler) isCustomLUFS(lufs float64) bool {
-	presets := []float64{-14.0, -16.0, -7.0, -5.0, -23.0}
-
-	for _, preset := range presets {
-		if lufs == preset {
-			return false
-		}
-	}
-
-	return true
 }
 
 // Helper function to get content type from file format

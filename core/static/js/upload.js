@@ -2,7 +2,6 @@ let selectedFile = null;
 let pollInterval = null;
 let selectedProcessingMode = 'fast';
 let selectedPreset = 'dj';
-let selectedLufsTarget = -7;
 let noiseReductionEnabled = false;
 
 
@@ -346,7 +345,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             try {
                 showUploadingState();
-                await uploadFileWithPresignedURL(selectedFile, selectedPreset, selectedProcessingMode, selectedLufsTarget);
+                await uploadFileWithPresignedURL(selectedFile, selectedPreset, selectedProcessingMode);
             } catch (error) {
                 console.error('Upload error:', error);
                 showErrorState(error.message || 'Upload failed. Please try again.');
@@ -684,10 +683,10 @@ function showCancelledState() {
 }
 
 // Presigned URL upload flow
-async function uploadFileWithPresignedURL(file, preset, processingMode, lufsTarget) {
+async function uploadFileWithPresignedURL(file, preset, processingMode) {
     const presignedData = await getPresignedUploadURL(file);
     await uploadToS3(file, presignedData.upload_url, presignedData.content_type);
-    await confirmUploadAndProcess(presignedData.file_id, file.name, preset, processingMode, lufsTarget);
+    await confirmUploadAndProcess(presignedData.file_id, file.name, preset, processingMode);
 }
 
 async function getPresignedUploadURL(file) {
@@ -774,17 +773,12 @@ async function uploadToS3(file, uploadURL, contentType) {
     });
 }
 
-async function confirmUploadAndProcess(fileId, filename, preset, processingMode, lufsTarget) {
+async function confirmUploadAndProcess(fileId, filename, preset, processingMode) {
     const formData = new FormData();
     formData.append('file_id', fileId);
     formData.append('filename', filename);
     formData.append('preset', preset);
     formData.append('processing_mode', processingMode);
-
-    // Only send target_lufs if it's defined (premium/professional users)
-    if (lufsTarget !== undefined && lufsTarget !== null) {
-        formData.append('target_lufs', lufsTarget.toString());
-    }
 
     formData.append('noise_reduction', noiseReductionEnabled ? 'true' : 'false');
 
