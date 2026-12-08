@@ -248,6 +248,13 @@ document.addEventListener('DOMContentLoaded', function() {
     const processingModeInputs = document.querySelectorAll('input[name="processing_mode"]');
     const presetInputs = document.querySelectorAll('input[name="preset"]');
 
+    // Start from whatever the page has selected, not a hardcoded default
+    const checkedMode = document.querySelector('input[name="processing_mode"]:checked');
+    if (checkedMode) selectedProcessingMode = checkedMode.value;
+    const checkedPreset = document.querySelector('input[name="preset"]:checked');
+    if (checkedPreset) selectedPreset = checkedPreset.value;
+    updateNoiseReductionVisibility(selectedPreset);
+
     // Handle processing mode selection
     processingModeInputs.forEach(input => {
         input.addEventListener('change', function() {
