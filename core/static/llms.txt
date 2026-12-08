@@ -20,10 +20,10 @@ LevelMix fixes this automatically.
 - Video editors normalizing audio across clips and projects
 
 **Processing presets:**
-- DJ Mix: -5 LUFS (club-ready, high-energy)
+- DJ Mix: makes sure your mix is up to industry standards without losing too much dynamics
 - Streaming: -14 LUFS (Spotify, Apple Music, YouTube)
 - Podcast: -16 LUFS (industry standard for spoken word)
-- Broadcast: -23 LUFS (EBU R128 / radio)
+- Broadcast: for radio and broadcast content
 
 **Pricing (audio-hours based, not file count):**
 - Free: 2 hours/month processing time

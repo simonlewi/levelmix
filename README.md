@@ -34,8 +34,9 @@ automates it, consistently, every time.
 
 - **Automatic loudness correction** — Upload, process, download. No LUFS
   knowledge needed.
-- **Preset-based normalization** — DJ Mix (-5 LUFS), Streaming (-14 LUFS),
-  Podcast (-16 LUFS), Broadcast (-23 LUFS)
+- **Preset-based normalization** — DJ Mix (up to industry standards without
+  losing too much dynamics), Streaming (-14 LUFS), Podcast (-16 LUFS),
+  Broadcast
 - **Dynamics-aware processing** — Proprietary algorithm preserves musical
   dynamics; loud sections hit target while quiet sections remain proportionally
   quieter
