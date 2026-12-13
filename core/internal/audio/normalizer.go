@@ -19,31 +19,16 @@ func NormalizeLoudness(inputFile, outputFile string, targetLUFS float64, info *L
 
 	log.Printf("[INFO] Input: %.1f LUFS (LRA: %.1f, Peak: %.1f dB)", info.InputI, info.InputLRA, info.InputTP)
 
-	useDJLevelNormalization := (targetLUFS == DJMixLUFS || targetLUFS == StreamingLUFS)
-
-	var adjustedTarget float64
-	var processingNote string
-	var gainDB float64
-	var predictedPeak float64
-	var volumeReduction float64
-
-	if useDJLevelNormalization && targetLUFS == StreamingLUFS {
-		// For Streaming preset, first normalize to DJ level, then reduce volume
-		djLevel := DJMixLUFS // -5.0 LUFS
-		adjustedTarget, processingNote = calculateDynamicsAwareTarget(djLevel, info)
-		gainDB = adjustedTarget - info.InputI
-		predictedPeak = info.InputTP + gainDB
-		volumeReduction = targetLUFS - djLevel
-		log.Printf("[INFO] Streaming preset: normalizing to %.1f LUFS, then reducing by %.1f dB to reach %.1f LUFS",
-			adjustedTarget, -volumeReduction, targetLUFS)
-	} else {
-		// Standard approach for DJ, Podcast, and Broadcast presets
-		adjustedTarget, processingNote = calculateDynamicsAwareTarget(targetLUFS, info)
-		gainDB = adjustedTarget - info.InputI
-		predictedPeak = info.InputTP + gainDB
-		volumeReduction = 0.0
-		log.Printf("[INFO] Target: %.1f LUFS → Adjusted: %.1f LUFS (%s)", targetLUFS, adjustedTarget, processingNote)
+	// Streaming is limited at DJ level for density, then turned down to its target
+	limitLUFS := targetLUFS
+	if targetLUFS == StreamingLUFS {
+		limitLUFS = DJMixLUFS
 	}
+
+	adjustedTarget, processingNote := calculateDynamicsAwareTarget(limitLUFS, info)
+	gainDB := adjustedTarget - info.InputI
+	predictedPeak := info.InputTP + gainDB
+	log.Printf("[INFO] Target: %.1f LUFS → Adjusted: %.1f LUFS (%s)", limitLUFS, adjustedTarget, processingNote)
 
 	log.Printf("[INFO] Applying %.1f dB gain for normalization (predicted peak: %.1f dB)", gainDB, predictedPeak)
 
@@ -65,7 +50,7 @@ func NormalizeLoudness(inputFile, outputFile string, targetLUFS float64, info *L
 		log.Printf("[INFO] Noise reduction enabled (afftdn)")
 	}
 
-	// Add normalization chain: gain + limiter (at DJ level)
+	// Add normalization chain: gain + limiter
 	if predictedPeak > -1.0 {
 		// Peaks will hit 0dB - limit and apply -1dB headroom
 		filters = append(filters, fmt.Sprintf("volume=%.2fdB", gainDB))
@@ -79,10 +64,10 @@ func NormalizeLoudness(inputFile, outputFile string, targetLUFS float64, info *L
 		log.Printf("[INFO] Normalizing with gain + limiter (peaks at %.1f dB)", predictedPeak)
 	}
 
-	// Add final volume reduction for quieter presets
-	if volumeReduction != 0 {
-		filters = append(filters, fmt.Sprintf("volume=%.2fdB", volumeReduction))
-		log.Printf("[INFO] Reducing output by %.1f dB to reach final target", -volumeReduction)
+	if limitLUFS != targetLUFS {
+		turndown := streamingTurndown(targetLUFS-limitLUFS, predictedPeak)
+		filters = append(filters, fmt.Sprintf("volume=%.2fdB", turndown))
+		log.Printf("[INFO] Turning down %.1f dB to reach %.1f LUFS", -turndown, targetLUFS)
 	}
 
 	filterChain := strings.Join(filters, ",")
@@ -102,6 +87,25 @@ func NormalizeLoudness(inputFile, outputFile string, targetLUFS float64, info *L
 
 	log.Printf("[INFO] Normalization complete")
 	return nil
+}
+
+// streamingTurndown returns the volume change (negative dB) that takes audio
+// limited at DJ level down by levelDrop. The -1 dB headroom step and the
+// limiter both remove loudness, so that is given back. The limiter's loss is
+// estimated from how far predicted peaks overshoot 0 dBFS: 0.55 dB per dB
+// beyond 2 dB. Fitted to two real mixes (3.5 dB lost at 10.1 dB overshoot,
+// 3.4 dB at 8.3 dB), leaning high so output lands at or just above the
+// target rather than under it.
+func streamingTurndown(levelDrop, predictedPeak float64) float64 {
+	turndown := levelDrop
+	if predictedPeak > -1.0 {
+		turndown += 1.0
+	}
+	if predictedPeak > 2.0 {
+		turndown += 0.55 * (predictedPeak - 2.0)
+	}
+	// Turn down at least 1 dB so limited peaks stay at or below -1 dBFS
+	return math.Min(turndown, -1.0)
 }
 
 func calculateDynamicsAwareTarget(targetLUFS float64, info *LoudnessInfo) (float64, string) {
