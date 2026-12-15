@@ -145,10 +145,8 @@ func calculateDynamicsAwareTarget(targetLUFS float64, info *LoudnessInfo) (float
 func buildFFmpegArgs(inputFile, outputFile, filterChain string, numThreads int, options OutputOptions) []string {
 	args := []string{
 		"-threads", fmt.Sprintf("%d", numThreads),
-		"-thread_queue_size", "512",
 		"-i", inputFile,
 		"-af", filterChain,
-		"-threads", fmt.Sprintf("%d", numThreads),
 		"-preset", "ultrafast",
 		"-movflags", "+faststart",
 		"-max_muxing_queue_size", "9999",
