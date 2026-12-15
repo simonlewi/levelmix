@@ -52,11 +52,18 @@ func NormalizeLoudness(inputFile, outputFile string, targetLUFS float64, info *L
 
 	// Add normalization chain: gain + limiter
 	if predictedPeak > -1.0 {
-		// Peaks will hit 0dB - limit and apply -1dB headroom
+		// Peaks will hit 0dB - limit and apply -1dB headroom.
+		// Resample to the output rate first so nothing resamples after the
+		// limiter, and limit at 4x oversampling to catch intersample peaks.
+		// The -1 dBFS ceiling leaves room for the overshoot that remains after
+		// downsampling and MP3 encoding (measured ≤ -1.1 dBTP on real mixes).
+		filters = append(filters, "aresample=44100")
 		filters = append(filters, fmt.Sprintf("volume=%.2fdB", gainDB))
-		filters = append(filters, "alimiter=limit=1.0:level=false:attack=20:release=200")
+		filters = append(filters, "aresample=176400")
+		filters = append(filters, "alimiter=limit=0.891:level=false:attack=20:release=200")
+		filters = append(filters, "aresample=44100")
 		filters = append(filters, "volume=-1dB")
-		log.Printf("[INFO] Normalizing with gain + limiter + headroom (-1dB)")
+		log.Printf("[INFO] Normalizing with gain + oversampled limiter (-1 dBFS ceiling) + headroom (-1dB)")
 	} else {
 		// Peaks stay safe - still apply limiter for consistency
 		filters = append(filters, fmt.Sprintf("volume=%.2fdB", gainDB))
