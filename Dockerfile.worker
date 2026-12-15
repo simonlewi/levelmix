@@ -37,7 +37,7 @@ RUN go mod tidy && go mod download
 RUN CGO_ENABLED=0 GOOS=linux go build -tags ee -installsuffix cgo -ldflags="-w -s" -o worker ./core/cmd/worker
 
 # Final stage
-FROM alpine:latest
+FROM alpine:3.25
 
 # Install runtime dependencies including FFmpeg
 RUN apk --no-cache add ca-certificates tzdata ffmpeg
