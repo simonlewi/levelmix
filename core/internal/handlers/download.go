@@ -26,11 +26,45 @@ func NewDownloadHandler(s storage.AudioStorage, m storage.MetadataStorage) *Down
 	}
 }
 
+// fileAccess says whether the request may see file: files without an owner (old
+// anonymous uploads) are open, all others only to their logged-in owner.
+// Foreign files answer like unknown ones so file IDs can't be probed.
+type fileAccess int
+
+const (
+	accessAllowed fileAccess = iota
+	accessNeedsLogin
+	accessDenied
+)
+
+func checkFileAccess(c *gin.Context, file *storage.AudioFile) fileAccess {
+	if file.UserID == nil || *file.UserID == "" {
+		return accessAllowed
+	}
+	u, ok := c.Get("user")
+	if !ok {
+		return accessNeedsLogin
+	}
+	if user, ok := u.(*storage.User); ok && user.ID == *file.UserID {
+		return accessAllowed
+	}
+	return accessDenied
+}
+
 func (h *DownloadHandler) ShowResults(c *gin.Context) {
 	fileID := c.Param("id")
 
 	// Get file info
 	audioFile, err := h.metadata.GetAudioFile(c.Request.Context(), fileID)
+	if err == nil {
+		switch checkFileAccess(c, audioFile) {
+		case accessNeedsLogin:
+			c.Redirect(http.StatusFound, "/login")
+			return
+		case accessDenied:
+			err = fmt.Errorf("file %s belongs to another user", fileID)
+		}
+	}
 	if err != nil {
 		c.HTML(http.StatusNotFound, "error.html", gin.H{
 			"error": "File not found",
@@ -56,6 +90,15 @@ func (h *DownloadHandler) HandleDownload(c *gin.Context) {
 	fileID := c.Param("id")
 
 	audioFile, err := h.metadata.GetAudioFile(c.Request.Context(), fileID)
+	if err == nil {
+		switch checkFileAccess(c, audioFile) {
+		case accessNeedsLogin:
+			c.Redirect(http.StatusFound, "/login")
+			return
+		case accessDenied:
+			err = fmt.Errorf("belongs to another user")
+		}
+	}
 	if err != nil {
 		log.Printf("Failed to get audio file %s: %v", fileID, err)
 		c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})

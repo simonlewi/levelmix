@@ -20,20 +20,23 @@ type SilenceInfo struct {
 
 // DetectSilence finds silence at start/end of audio and returns trim points
 func DetectSilence(inputFile string) (*SilenceInfo, error) {
+	in, err := inputArgs(inputFile)
+	if err != nil {
+		return nil, err
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
 	// Get total duration first
-	duration, err := getDurationForSilence(ctx, inputFile)
+	duration, err := getDurationForSilence(ctx, in)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get duration: %w", err)
 	}
 
 	// Run silence detection
-	cmd := exec.CommandContext(ctx, "ffmpeg",
-		"-i", inputFile,
-		"-af", "silencedetect=noise=-70dB:d=0.5",
-		"-f", "null", "-")
+	args := append(append([]string{}, in...), "-af", "silencedetect=noise=-70dB:d=0.5", "-f", "null", "-")
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 
 	output, err := cmd.CombinedOutput()
 	if err != nil && ctx.Err() == context.DeadlineExceeded {
@@ -56,12 +59,11 @@ func DetectSilence(inputFile string) (*SilenceInfo, error) {
 	return info, nil
 }
 
-func getDurationForSilence(ctx context.Context, inputFile string) (float64, error) {
-	cmd := exec.CommandContext(ctx, "ffprobe",
-		"-v", "error",
-		"-show_entries", "format=duration",
-		"-of", "default=noprint_wrappers=1:nokey=1",
-		inputFile)
+// getDurationForSilence probes the duration; in is the pinned input from inputArgs.
+func getDurationForSilence(ctx context.Context, in []string) (float64, error) {
+	args := append([]string{"-v", "error"}, in...)
+	args = append(args, "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1")
+	cmd := exec.CommandContext(ctx, "ffprobe", args...)
 
 	output, err := cmd.Output()
 	if err != nil {

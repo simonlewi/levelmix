@@ -52,15 +52,17 @@ func AnalyzeLoudnessWithTimeout(inputFile string, timeout time.Duration) (info *
 		return nil, fmt.Errorf("input file does not exist: %s", inputFile)
 	}
 
+	in, err := inputArgs(inputFile)
+	if err != nil {
+		return nil, err
+	}
+
 	// Create context with timeout
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx,
-		"ffmpeg",
-		"-i", inputFile,
-		"-af", "loudnorm=print_format=json:I=-16:TP=-1.5:LRA=11",
-		"-f", "null", "-")
+	args := append(in, "-af", "loudnorm=print_format=json:I=-16:TP=-1.5:LRA=11", "-f", "null", "-")
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 
 	// Get pipes for streaming output
 	stderr, err := cmd.StderrPipe()
@@ -127,15 +129,17 @@ func AnalyzeLoudnessWithTimeout(inputFile string, timeout time.Duration) (info *
 
 // getDuration gets the duration of an audio file using ffprobe with timeout
 func getDuration(inputFile string) (float64, error) {
+	in, err := inputArgs(inputFile)
+	if err != nil {
+		return 0, err
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx,
-		"ffprobe",
-		"-v", "error",
-		"-show_entries", "format=duration",
-		"-of", "default=noprint_wrappers=1:nokey=1",
-		inputFile)
+	args := append([]string{"-v", "error"}, in...)
+	args = append(args, "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1")
+	cmd := exec.CommandContext(ctx, "ffprobe", args...)
 
 	output, err := cmd.Output()
 	if err != nil {
@@ -206,6 +210,11 @@ func AnalyzeLoudnessAdaptiveSample(inputFile string) (*LoudnessInfo, error) {
 
 // performMultiSampleAnalysis executes the sampling strategy with proper LUFS math
 func performMultiSampleAnalysis(inputFile string, samplePoints []float64, sampleLength, duration float64) (*LoudnessInfo, error) {
+	in, err := inputArgs(inputFile)
+	if err != nil {
+		return nil, err
+	}
+
 	var energyValues []float64
 	var validSamples int
 	var failedSamples int
@@ -248,13 +257,10 @@ func performMultiSampleAnalysis(inputFile string, samplePoints []float64, sample
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 
-			cmd := exec.CommandContext(ctx,
-				"ffmpeg",
-				"-ss", fmt.Sprintf("%.2f", startTime),
-				"-t", fmt.Sprintf("%.2f", sampleLength),
-				"-i", inputFile,
-				"-af", "loudnorm=print_format=json:I=-16:TP=-1.5:LRA=11",
-				"-f", "null", "-")
+			args := []string{"-ss", fmt.Sprintf("%.2f", startTime), "-t", fmt.Sprintf("%.2f", sampleLength)}
+			args = append(args, in...)
+			args = append(args, "-af", "loudnorm=print_format=json:I=-16:TP=-1.5:LRA=11", "-f", "null", "-")
+			cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 
 			output, err := cmd.CombinedOutput()
 			if err != nil {

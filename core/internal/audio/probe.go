@@ -4,20 +4,41 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
+
+// demuxerFor maps a user file's format or extension to the only demuxer ffmpeg may
+// use for it. ffmpeg must never guess the format of a user file: a playlist renamed
+// to .mp3 would make it open the files or URLs the playlist lists.
+func demuxerFor(format string) (string, error) {
+	demuxer := strings.ToLower(strings.TrimPrefix(format, "."))
+	switch demuxer {
+	case "mp3", "wav", "flac":
+		return demuxer, nil
+	}
+	return "", fmt.Errorf("unsupported format %q", format)
+}
+
+// inputArgs are the ffmpeg/ffprobe options that open a local user file: the demuxer
+// is forced from the file's extension and only local files may be read.
+func inputArgs(path string) ([]string, error) {
+	demuxer, err := demuxerFor(filepath.Ext(path))
+	if err != nil {
+		return nil, err
+	}
+	return []string{"-f", demuxer, "-protocol_whitelist", "file", "-i", path}, nil
+}
 
 // ProbeDuration returns the duration of an mp3, wav or flac file (local path or URL)
 // in whole seconds, truncated like the worker stores it (minimum 1 for non-empty audio).
 // The demuxer is forced from the extension so ffprobe never follows playlists or
 // other references inside a user-supplied file.
 func ProbeDuration(ctx context.Context, src, format string) (int, error) {
-	demuxer := strings.ToLower(strings.TrimPrefix(format, "."))
-	switch demuxer {
-	case "mp3", "wav", "flac":
-	default:
-		return 0, fmt.Errorf("unsupported format %q", format)
+	demuxer, err := demuxerFor(format)
+	if err != nil {
+		return 0, err
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
