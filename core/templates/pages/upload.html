@@ -9,7 +9,8 @@
      data-credits-enabled="true"
      data-credit-balance="{{.creditBalanceUnits}}"
      data-credit-audio-rate="{{.creditAudioRate}}"
-     data-free-remaining="{{.freeSecondsRemaining}}"{{end}}{{with .rerun}}
+     data-free-remaining="{{.freeSecondsRemaining}}"{{end}}{{if .PreviewEnabled}}
+     data-preview-enabled="true"{{end}}{{with .rerun}}
      data-rerun-file-id="{{.fileID}}"
      data-rerun-file-name="{{.fileName}}"
      data-rerun-duration="{{.duration}}"

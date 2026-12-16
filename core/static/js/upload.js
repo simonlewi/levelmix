@@ -44,6 +44,7 @@ const creditsEnabled = appContainer?.dataset.creditsEnabled === 'true';
 const creditBalance = parseInt(appContainer?.dataset.creditBalance || '0');
 const creditAudioRate = parseInt(appContainer?.dataset.creditAudioRate || '1');
 const freeSecondsRemaining = parseInt(appContainer?.dataset.freeRemaining || '0');
+const previewEnabled = appContainer?.dataset.previewEnabled === 'true';
 const UNITS_PER_CREDIT = 180;
 
 // "Try another preset": the server prefilled a file that is already uploaded,
@@ -53,6 +54,8 @@ let rerunFileId = appContainer?.dataset.rerunFileId || '';
 // Mirrors the server's billing order: the free/plan quota is used when it applies, credits otherwise.
 function wouldUseCredits(file) {
     if (!creditsEnabled) return false;
+    // Previews: nothing is charged at upload, and unlock uses credits unless a plan's time covers it.
+    if (previewEnabled) return !(isPremiumUser && freeSecondsRemaining > 0);
     if (freeSecondsRemaining <= 0) return true;
     if (isPremiumUser) return false;
     return !file.name.toLowerCase().endsWith('.mp3') || file.size > 300 * 1024 * 1024;
@@ -88,7 +91,7 @@ function showCreditEstimate(file) {
         const seconds = Math.floor(probe.duration);
         if (!isFinite(seconds) || seconds <= 0) return;
         const units = seconds * creditAudioRate;
-        el.textContent = `This will use ${formatCreditCount(units)} (${formatLength(seconds)}).`;
+        el.textContent = `${previewEnabled ? 'Unlocking will use' : 'This will use'} ${formatCreditCount(units)} (${formatLength(seconds)}).`;
         if (units > creditBalance) {
             el.textContent += ` You have ${formatCreditCount(creditBalance)}. `;
             const link = document.createElement('a');
