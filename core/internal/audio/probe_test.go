@@ -75,3 +75,53 @@ func TestProbeDurationRealAudio(t *testing.T) {
 		}
 	}
 }
+
+// The worker's own ffmpeg/ffprobe calls must pin the demuxer too. Each entry point
+// gets reference files disguised as mp3 that point at a real local mp3. With format
+// auto-detection ffmpeg follows them and succeeds, so success means pinning is gone.
+// FFmpeg 4.x follows the HLS playlist; FFmpeg 9.x refuses HLS without an .m3u8 name
+// but still follows the ffconcat list, so both are needed.
+func TestWorkerCallsRejectDisguisedPlaylist(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	seg := filepath.Join(dir, "segment.mp3")
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=3", seg).CombinedOutput(); err != nil {
+		t.Fatalf("generate segment: %v %s", err, out)
+	}
+	disguised := map[string]string{
+		"hls.mp3":    "#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXTINF:3,\nsegment.mp3\n#EXT-X-ENDLIST\n",
+		"concat.mp3": "ffconcat version 1.0\nfile segment.mp3\n",
+	}
+	info := &LoudnessInfo{InputI: -20, InputTP: -6, InputLRA: 5, InputThresh: -30}
+
+	for file, body := range disguised {
+		p := filepath.Join(dir, file)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		calls := map[string]func() error{
+			"AnalyzeLoudness": func() error { _, err := AnalyzeLoudness(p); return err },
+			"getDuration":     func() error { _, err := getDuration(p); return err },
+			"performMultiSampleAnalysis": func() error {
+				_, err := performMultiSampleAnalysis(p, []float64{0.5}, 1, 3)
+				return err
+			},
+			"DetectSilence": func() error { _, err := DetectSilence(p); return err },
+			"NormalizeLoudness": func() error {
+				return NormalizeLoudness(p, filepath.Join(dir, "out.mp3"), -14, info, OutputOptions{}, nil, false)
+			},
+		}
+		for name, call := range calls {
+			if err := call(); err == nil {
+				t.Errorf("%s followed %s: format pinning is gone", name, file)
+			}
+		}
+	}
+
+	// A file whose extension is not on the allowlist is refused before ffmpeg runs.
+	if _, err := getDuration(filepath.Join(dir, "x.m3u8")); err == nil {
+		t.Error("getDuration accepted an .m3u8 path")
+	}
+}

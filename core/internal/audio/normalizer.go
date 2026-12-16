@@ -79,7 +79,11 @@ func NormalizeLoudness(inputFile, outputFile string, targetLUFS float64, info *L
 
 	filterChain := strings.Join(filters, ",")
 
-	args := buildFFmpegArgs(inputFile, outputFile, filterChain, numThreads, options)
+	in, err := inputArgs(inputFile)
+	if err != nil {
+		return err
+	}
+	args := buildFFmpegArgs(in, outputFile, filterChain, numThreads, options)
 
 	log.Printf("[INFO] Processing audio (dynamics preserved)...")
 
@@ -153,15 +157,16 @@ func calculateDynamicsAwareTarget(targetLUFS float64, info *LoudnessInfo) (float
 	return adjusted, description
 }
 
-func buildFFmpegArgs(inputFile, outputFile, filterChain string, numThreads int, options OutputOptions) []string {
-	args := []string{
-		"-threads", fmt.Sprintf("%d", numThreads),
-		"-i", inputFile,
+// buildFFmpegArgs builds the normalize command. in is the pinned input from inputArgs.
+func buildFFmpegArgs(in []string, outputFile, filterChain string, numThreads int, options OutputOptions) []string {
+	args := []string{"-threads", fmt.Sprintf("%d", numThreads)}
+	args = append(args, in...)
+	args = append(args,
 		"-af", filterChain,
 		"-preset", "ultrafast",
 		"-movflags", "+faststart",
 		"-max_muxing_queue_size", "9999",
-	}
+	)
 
 	outputExt := strings.ToLower(filepath.Ext(outputFile))
 

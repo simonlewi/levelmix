@@ -250,7 +250,7 @@ func run() {
 	r.POST("/reset-password", passwordRecoveryHandler.HandleResetPassword)
 	r.POST("/verify-email/reject", verificationHandler.HandleReject)
 	r.GET("/status/:id", uploadHandler.GetStatus)
-	r.GET("/download/:id", downloadHandler.HandleDownload)
+	r.GET("/download/:id", authMiddleware.OptionalAuth(), downloadHandler.HandleDownload)
 
 	// Public routes with template context
 	public := r.Group("/")
