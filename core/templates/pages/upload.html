@@ -9,7 +9,13 @@
      data-credits-enabled="true"
      data-credit-balance="{{.creditBalanceUnits}}"
      data-credit-audio-rate="{{.creditAudioRate}}"
-     data-free-remaining="{{.freeSecondsRemaining}}"{{end}}>
+     data-free-remaining="{{.freeSecondsRemaining}}"{{end}}{{with .rerun}}
+     data-rerun-file-id="{{.fileID}}"
+     data-rerun-file-name="{{.fileName}}"
+     data-rerun-duration="{{.duration}}"
+     data-rerun-preset="{{.preset}}"
+     data-rerun-mode="{{.processingMode}}"
+     data-rerun-noise-reduction="{{.noiseReduction}}"{{end}}>
     <div class="text-center w-full">
         <div id="main-container" class="state-transition max-w-2xl mx-auto">
 
@@ -37,7 +43,9 @@
                             </div>
                             <p class="text-text-secondary mb-2 font-semibold">Click to upload or drag and drop</p>
                             <p class="text-text-tertiary text-sm">
-                                {{if and .IsLoggedIn (or (eq .user.SubscriptionTier 2) (eq .user.SubscriptionTier 3))}}
+                                {{if .PreviewEnabled}}
+                                    MP3, WAV and FLAC
+                                {{else if and .IsLoggedIn (or (eq .user.SubscriptionTier 2) (eq .user.SubscriptionTier 3))}}
                                     MP3 and WAV files up to 5GB
                                 {{else}}
                                     MP3 files up to 300MB

@@ -296,6 +296,11 @@ func newPreviewEnv(t *testing.T) *previewEnv {
 	r.GET("/api/preview/:id/clip/:which", h.PreviewClip)
 	r.GET("/download/:id", d.HandleDownload)
 	r.GET("/results/:id", d.ShowResults)
+	r.GET("/upload", func(c *gin.Context) { // the template data AddRerunData adds
+		data := gin.H{}
+		h.AddRerunData(c, data)
+		c.JSON(http.StatusOK, data)
+	})
 	e.router = r
 	return e
 }
@@ -592,4 +597,40 @@ func TestRerunPreview(t *testing.T) {
 			t.Errorf("a refused re-run was queued")
 		}
 	})
+}
+
+func TestUploadPrefillOnlyForOwnRerunnablePreview(t *testing.T) {
+	e := newPreviewEnv(t)
+	j := e.addPreview("f1", "j1")
+	j.Preset, j.ProcessingMode, j.NoiseReduction = "podcast", "precise", true
+
+	rerun, _ := jsonBody(t, e.do("GET", "/upload?file=f1", "owner", nil))["rerun"].(map[string]any)
+	want := map[string]any{"fileID": "f1", "fileName": "mix.wav", "duration": float64(300),
+		"preset": "podcast", "processingMode": "precise", "noiseReduction": true}
+	for k, v := range want {
+		if rerun[k] != v {
+			t.Errorf("owner: rerun[%s] = %v, want %v", k, rerun[k], v)
+		}
+	}
+
+	noPrefill := func(name, user string) {
+		t.Helper()
+		if _, ok := jsonBody(t, e.do("GET", "/upload?file=f1", user, nil))["rerun"]; ok {
+			t.Errorf("%s: got a prefill", name)
+		}
+	}
+	noPrefill("stranger", "stranger")
+
+	j.Status = "processing"
+	noPrefill("still processing", "owner")
+	j.Status = "completed"
+
+	past := time.Now().Add(-time.Minute)
+	j.PreviewExpiresAt = &past
+	noPrefill("expired", "owner")
+	future := time.Now().Add(time.Hour)
+	j.PreviewExpiresAt = &future
+
+	j.UnlockedAt = &past
+	noPrefill("unlocked", "owner")
 }

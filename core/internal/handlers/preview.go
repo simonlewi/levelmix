@@ -329,10 +329,6 @@ func (h *UploadHandler) ShowPreview(c *gin.Context) {
 		return
 	}
 	user := requestUser(c)
-	if job.UnlockedAt != nil {
-		c.Redirect(http.StatusFound, "/results/"+fileID)
-		return
-	}
 	file, err := h.metadata.GetAudioFile(ctx, fileID)
 	if err != nil {
 		c.HTML(http.StatusNotFound, "error.html", gin.H{"error": "File not found"})
@@ -349,12 +345,14 @@ func (h *UploadHandler) ShowPreview(c *gin.Context) {
 		"processingMode": job.ProcessingMode,
 		"noiseReduction": job.NoiseReduction,
 		"status":         job.Status,
-		"expired":        previewExpired(job, time.Now()),
+		// An unlocked preview keeps its page (player plus download); expiry is for unpaid ones.
+		"unlocked": job.UnlockedAt != nil,
+		"expired":  job.UnlockedAt == nil && previewExpired(job, time.Now()),
 	}
 	if job.PreviewExpiresAt != nil {
 		data["expiresAt"] = job.PreviewExpiresAt.UTC().Format(time.RFC3339)
 	}
-	if job.Status == "completed" && job.DecodedDurationSeconds != nil {
+	if job.UnlockedAt == nil && job.Status == "completed" && job.DecodedDurationSeconds != nil {
 		h.addUnlockPrice(ctx, c, user, *job.DecodedDurationSeconds, data)
 	}
 	c.HTML(http.StatusOK, "preview.html", GetTemplateData(c, data))
@@ -420,4 +418,36 @@ func (h *UploadHandler) servePreviewFile(c *gin.Context, name, contentType strin
 	defer body.Close()
 	c.Header("Cache-Control", "private, max-age=600")
 	c.DataFromReader(http.StatusOK, -1, contentType, body, nil)
+}
+
+// AddRerunData prefills the upload page for "Try another preset": with
+// ?file=<file ID> of the user's own unpaid preview that can be re-run, the page
+// shows that file as loaded and posts to the re-run endpoint. Anything else
+// leaves the normal upload page.
+func (h *UploadHandler) AddRerunData(c *gin.Context, data gin.H) {
+	fileID := c.Query("file")
+	if h.previews == nil || fileID == "" {
+		return
+	}
+	ctx := c.Request.Context()
+	job, err := h.metadata.GetJobByFileID(ctx, fileID)
+	if err != nil || !ownsJob(c, job) || !lockedPreview(job) || previewExpired(job, time.Now()) ||
+		(job.Status != "completed" && job.Status != "failed") {
+		return
+	}
+	file, err := h.metadata.GetAudioFile(ctx, fileID)
+	if err != nil {
+		return
+	}
+	rerun := gin.H{
+		"fileID":         fileID,
+		"fileName":       file.OriginalFilename,
+		"preset":         job.Preset,
+		"processingMode": job.ProcessingMode,
+		"noiseReduction": job.NoiseReduction,
+	}
+	if file.DurationSeconds != nil {
+		rerun["duration"] = *file.DurationSeconds
+	}
+	data["rerun"] = rerun
 }

@@ -46,6 +46,10 @@ const creditAudioRate = parseInt(appContainer?.dataset.creditAudioRate || '1');
 const freeSecondsRemaining = parseInt(appContainer?.dataset.freeRemaining || '0');
 const UNITS_PER_CREDIT = 180;
 
+// "Try another preset": the server prefilled a file that is already uploaded,
+// so the form re-runs it instead of uploading. Cleared when another file is picked.
+let rerunFileId = appContainer?.dataset.rerunFileId || '';
+
 // Mirrors the server's billing order: the free/plan quota is used when it applies, credits otherwise.
 function wouldUseCredits(file) {
     if (!creditsEnabled) return false;
@@ -103,6 +107,7 @@ function creditsError(data) {
 function handleFileSelect(input) {
     const file = input.files[0];
     if (file) {
+        endRerun();
         selectedFile = file;
         showFileInfo(file);
         document.getElementById('upload-btn').disabled = false;
@@ -122,12 +127,36 @@ function showFileInfo(file) {
 
 // Remove selected file
 function removeFile() {
+    endRerun();
     selectedFile = null;
     document.getElementById('file-input').value = '';
     document.getElementById('upload-btn').disabled = true;
 
     document.getElementById('drop-content').classList.remove('hidden');
     document.getElementById('file-info').classList.add('hidden');
+}
+
+// Show the prefilled file of a re-run as loaded.
+function showRerunFile() {
+    const data = appContainer.dataset;
+    document.getElementById('file-name').textContent = data.rerunFileName;
+    const seconds = parseInt(data.rerunDuration || '', 10);
+    document.getElementById('file-size').textContent = seconds > 0
+        ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} · already uploaded`
+        : 'Already uploaded';
+    document.getElementById('drop-content').classList.add('hidden');
+    document.getElementById('file-info').classList.remove('hidden');
+    document.getElementById('file-input').required = false;
+    const button = document.getElementById('upload-btn');
+    button.textContent = 'Process again';
+    button.disabled = false;
+}
+
+function endRerun() {
+    if (!rerunFileId) return;
+    rerunFileId = '';
+    document.getElementById('file-input').required = true;
+    document.getElementById('upload-btn').innerHTML = 'Upload &amp; process';
 }
 
 // Noise reduction toggle
@@ -248,12 +277,28 @@ document.addEventListener('DOMContentLoaded', function() {
     const processingModeInputs = document.querySelectorAll('input[name="processing_mode"]');
     const presetInputs = document.querySelectorAll('input[name="preset"]');
 
+    // A re-run starts from the settings of the preview it replaces.
+    if (rerunFileId) {
+        const data = appContainer.dataset;
+        const preset = document.querySelector(`input[name="preset"][value="${CSS.escape(data.rerunPreset || '')}"]`);
+        if (preset) preset.checked = true;
+        const mode = document.querySelector(`input[name="processing_mode"][value="${CSS.escape(data.rerunMode || '')}"]`);
+        if (mode) mode.checked = true;
+    }
+
     // Start from whatever the page has selected, not a hardcoded default
     const checkedMode = document.querySelector('input[name="processing_mode"]:checked');
     if (checkedMode) selectedProcessingMode = checkedMode.value;
     const checkedPreset = document.querySelector('input[name="preset"]:checked');
     if (checkedPreset) selectedPreset = checkedPreset.value;
     updateNoiseReductionVisibility(selectedPreset);
+    if (rerunFileId) {
+        if ((appContainer.dataset.rerunNoiseReduction === 'true') !== noiseReductionEnabled &&
+            !document.getElementById('noise-reduction-option')?.classList.contains('hidden')) {
+            toggleNoiseReduction();
+        }
+        showRerunFile();
+    }
 
     // Handle processing mode selection
     processingModeInputs.forEach(input => {
@@ -344,6 +389,21 @@ document.addEventListener('DOMContentLoaded', function() {
     if (uploadForm) {
         uploadForm.addEventListener('submit', async function(e) {
             e.preventDefault();
+
+            if (rerunFileId) {
+                document.getElementById('upload-btn').disabled = true;
+                try {
+                    await confirmUploadAndProcess(rerunFileId, appContainer.dataset.rerunFileName, selectedPreset, selectedProcessingMode,
+                        `/api/preview/${encodeURIComponent(rerunFileId)}/rerun`);
+                } catch (error) {
+                    console.error('Re-run error:', error);
+                    showErrorState(error.message || 'Processing failed. Please try again.');
+                    if (error.buyCreditsUrl) {
+                        showBuyCreditsAction(error.buyCreditsUrl);
+                    }
+                }
+                return;
+            }
 
             if (!selectedFile) {
                 alert('Please select a file to upload');
@@ -783,7 +843,7 @@ async function uploadToS3(file, uploadURL, contentType) {
     });
 }
 
-async function confirmUploadAndProcess(fileId, filename, preset, processingMode) {
+async function confirmUploadAndProcess(fileId, filename, preset, processingMode, url = '/api/confirm-upload') {
     const formData = new FormData();
     formData.append('file_id', fileId);
     formData.append('filename', filename);
@@ -792,7 +852,7 @@ async function confirmUploadAndProcess(fileId, filename, preset, processingMode)
 
     formData.append('noise_reduction', noiseReductionEnabled ? 'true' : 'false');
 
-    const response = await fetch('/api/confirm-upload', {
+    const response = await fetch(url, {
         method: 'POST',
         credentials: 'include',
         body: formData
