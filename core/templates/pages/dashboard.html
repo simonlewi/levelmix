@@ -112,7 +112,12 @@
 
     <!-- Upload Button / Limit Warning -->
     <div class="mb-8">
-        {{if and .CreditsEnabled (le .processingTimeRemainingSeconds 0) (gt .creditBalanceUnits 0)}}
+        {{if .PreviewEnabled}}
+            <a href="/upload" class="btn-arctic inline-flex items-center" style="text-decoration: none; padding: 0.75rem 1.5rem;">
+                <span class="material-symbols-outlined mr-2" style="font-size: 20px;">upload_file</span>
+                Upload new file
+            </a>
+        {{else if and .CreditsEnabled (le .processingTimeRemainingSeconds 0) (gt .creditBalanceUnits 0)}}
             <a href="/upload" class="btn-arctic inline-flex items-center" style="text-decoration: none; padding: 0.75rem 1.5rem;">
                 <span class="material-symbols-outlined mr-2" style="font-size: 20px;">upload_file</span>
                 Upload new file

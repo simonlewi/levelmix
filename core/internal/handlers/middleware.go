@@ -40,5 +40,9 @@ func GetTemplateData(c *gin.Context, data gin.H) gin.H {
 		data["AppVersion"] = appVersion
 	}
 
+	if c.GetBool("PreviewEnabled") {
+		data["PreviewEnabled"] = true
+	}
+
 	return data
 }

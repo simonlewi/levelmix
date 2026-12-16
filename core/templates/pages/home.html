@@ -25,7 +25,7 @@
             </a>
             {{else}}
             <a href="/register" class="btn-sand" style="text-decoration: none; font-size: 0.875rem; padding: 0.875rem 2rem;">
-                Get Started Free
+                {{if .PreviewEnabled}}Preview your track free{{else}}Get Started Free{{end}}
             </a>
             <a href="/how-to-use" class="btn-arctic" style="text-decoration: none; font-size: 0.875rem; padding: 0.875rem 2rem; backdrop-filter: blur(4px);">
                 See How It Works
@@ -50,7 +50,7 @@
             </div>
             <h3 class="font-bold text-arctic text-xl mb-4">1. Upload</h3>
             <p class="text-text-secondary leading-relaxed">
-                {{if .CreditsEnabled}}Drag in your mix, live set, or podcast episode. MP3 up to 300MB free — WAV, FLAC and files up to 5GB with credits.{{else}}Drag in your mix, live set, or podcast episode. MP3 up to 300MB free — larger files on paid plans.{{end}}
+                {{if .PreviewEnabled}}Drag in your mix, live set, or podcast episode. Upload MP3, WAV or FLAC and hear the result before you pay.{{else if .CreditsEnabled}}Drag in your mix, live set, or podcast episode. MP3 up to 300MB free — WAV, FLAC and files up to 5GB with credits.{{else}}Drag in your mix, live set, or podcast episode. MP3 up to 300MB free — larger files on paid plans.{{end}}
             </p>
         </article>
 
@@ -225,7 +225,7 @@
     <div class="text-center mb-16">
         <h2 class="font-bold text-[1.75rem] text-text-primary mb-4" data-animate="up">Simple, Honest Pricing</h2>
         {{if .CreditsEnabled}}
-        <p class="text-text-secondary">Start free. Buy credits when you need more. They don't expire.</p>
+        <p class="text-text-secondary">{{if .PreviewEnabled}}Preview free, pay to download. Credits don't expire.{{else}}Start free. Buy credits when you need more. They don't expire.{{end}}</p>
         {{else}}
         <p class="text-text-secondary">Precision tools for every stage of your career.</p>
         {{end}}
@@ -233,6 +233,33 @@
     {{if .CreditsEnabled}}
     <div class="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl mx-auto">
 
+        {{if .PreviewEnabled}}
+        <!-- Preview -->
+        <div class="bg-surface p-10 rounded-xl flex flex-col hover-lift" data-animate="up" data-delay="0">
+            <div class="mb-8">
+                <h4 class="label-sm text-text-tertiary mb-2">Preview</h4>
+                <p class="text-text-secondary text-sm mt-4">Listen before you pay</p>
+            </div>
+            <ul class="space-y-4 mb-10 flex-grow text-sm text-text-secondary">
+                <li class="flex items-center gap-3">
+                    <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                    Hear every preset before you pay
+                </li>
+                <li class="flex items-center gap-3">
+                    <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                    MP3, WAV and FLAC
+                </li>
+                <li class="flex items-center gap-3">
+                    <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                    Pay only for the tracks you keep
+                </li>
+            </ul>
+            <a href="/upload" class="btn-ghost text-center" style="text-decoration: none; padding: 0.75rem 1.25rem;">
+                Try a preview
+            </a>
+        </div>
+
+        {{else}}
         <!-- Free -->
         <div class="bg-surface p-10 rounded-xl flex flex-col hover-lift" data-animate="up" data-delay="0">
             <div class="mb-8">
@@ -257,6 +284,8 @@
                 Get Started
             </a>
         </div>
+
+        {{end}}
 
         {{range $i, $p := .CreditPacks}}
         <div class="bg-surface p-10 rounded-xl flex flex-col hover-lift{{if eq $p.ID "standard"}} card-premium relative{{end}}"{{if ne $p.ID "standard"}} style="border: 1px solid rgba(74,138,199,0.2);"{{end}} data-animate="up" data-delay="{{if eq $i 0}}120{{else}}240{{end}}">
@@ -395,7 +424,7 @@
                 Ready to make your audio platform-ready?
             </h2>
             <p class="text-lg text-text-secondary mb-10 leading-relaxed">
-                Get started with 2 hours of processing. Create your free account now!
+                {{if .PreviewEnabled}}Create an account and preview your first track free.{{else}}Get started with 2 hours of processing. Create your free account now!{{end}}
             </p>
             <a href="/upload" class="btn-sand block sm:inline-block" style="text-decoration: none; font-size: 0.875rem; padding: 0.875rem 2.5rem; white-space: normal;">
                 Start processing now
