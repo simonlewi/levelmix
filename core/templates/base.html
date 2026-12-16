@@ -317,6 +317,8 @@
                     {{template "upload_content" .}}
                 {{else if eq .CurrentPage "results"}}
                     {{template "results_content" .}}
+                {{else if eq .CurrentPage "preview"}}
+                    {{template "preview_content" .}}
                 {{else if eq .CurrentPage "about"}}
                     {{template "about_content" .}}
                 {{else if eq .CurrentPage "pricing"}}

@@ -76,10 +76,12 @@ async function buyCredits(event, packId) {
 
     try {
         const cur = document.getElementById('credits')?.dataset.currency || '';
+        // Coming from a preview's Buy credits link: checkout returns there.
+        const ret = new URLSearchParams(window.location.search).get('return') || '';
         const response = await fetch('/credits/checkout', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ pack_id: packId, cur: cur })
+            body: JSON.stringify({ pack_id: packId, cur: cur, return: ret })
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.checkout_url) {

@@ -19,6 +19,7 @@ import (
 	ee_storage "github.com/simonlewi/levelmix-enterprise/storage"
 	"github.com/simonlewi/levelmix/core/internal/audio"
 	"github.com/simonlewi/levelmix/core/internal/credits"
+	"github.com/simonlewi/levelmix/core/internal/previews"
 	"github.com/simonlewi/levelmix/pkg/email"
 )
 
@@ -139,7 +140,24 @@ func run() {
 		if _, err := creditsScheduler.Register("*/15 * * * *", asynq.NewTask(credits.TypeSweep, nil),
 			asynq.Queue(payment_handlers.QueueNotifications)); err != nil {
 			log.Printf("Failed to register credits sweep schedule: %v", err)
-		} else if err := creditsScheduler.Start(); err != nil {
+		}
+
+		// Previews (PREVIEW_ENABLED, needs credits): every 10 min, delete unpaid
+		// previews past their expiry and failed ones older than audio.PreviewTTL.
+		if os.Getenv("PREVIEW_ENABLED") == "true" {
+			if ts, ok := metadataStorage.(*ee_storage.TursoStorage); ok {
+				expirer := previews.NewManager(audioStorage, metadataStorage, ts, nil)
+				mux.HandleFunc(previews.TypeExpire, expirer.HandleExpireTask)
+				if _, err := creditsScheduler.Register("*/10 * * * *", asynq.NewTask(previews.TypeExpire, nil),
+					asynq.Queue(payment_handlers.QueueNotifications)); err != nil {
+					log.Printf("Failed to register preview expiry schedule: %v", err)
+				} else {
+					log.Println("Preview expiry scheduled (every 10 min)")
+				}
+			}
+		}
+
+		if err := creditsScheduler.Start(); err != nil {
 			log.Printf("Failed to start credits sweep scheduler: %v", err)
 		} else {
 			log.Println("Credits sweep scheduler started (every 15 min)")

@@ -45,6 +45,15 @@ func PreviewKey(fileID, jobID, name string) string {
 	return "previews/" + fileID + "/" + jobID + "/" + name
 }
 
+// PreviewKeys lists the S3 keys of every preview file of a job.
+func PreviewKeys(fileID, jobID string) []string {
+	return []string{
+		PreviewKey(fileID, jobID, PreviewPeaksFile),
+		PreviewKey(fileID, jobID, PreviewOriginalClipFile),
+		PreviewKey(fileID, jobID, PreviewProcessedClipFile),
+	}
+}
+
 // PreviewPeaks is peaks.json. All times are on the original's timeline.
 type PreviewPeaks struct {
 	Duration  float64       `json:"duration"`

@@ -20,18 +20,27 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/simonlewi/levelmix/core/internal/audio"
 	"github.com/simonlewi/levelmix/core/internal/credits"
+	"github.com/simonlewi/levelmix/core/internal/previews"
 	"github.com/simonlewi/levelmix/pkg/storage"
 )
 
 type UploadHandler struct {
 	storage     storage.AudioStorage
 	metadata    storage.MetadataStorage
-	queue       *audio.QueueManager
+	queue       taskQueue
 	redisClient *redis.Client
 
 	// nil unless CREDITS_ENABLED; every credits code path checks h.credits first.
 	credits      *credits.Service
 	creditCycles CreditCycleStore
+
+	// nil unless PREVIEW_ENABLED (which needs credits): uploads become unpaid previews.
+	previews *previews.Manager
+}
+
+// taskQueue enqueues processing tasks. Implemented by *audio.QueueManager.
+type taskQueue interface {
+	EnqueueProcessing(ctx context.Context, task audio.ProcessTask) error
 }
 
 // CreditCycleStore bumps processing_jobs.credit_cycle for a manual retry. Implemented by TursoStorage.
@@ -105,7 +114,11 @@ func (h *UploadHandler) GetPresignedUploadURL(c *gin.Context) {
 	}
 
 	// Validate file using your existing validation logic
-	if err := h.validateFile(mockHeader, currentUser.SubscriptionTier); err != nil {
+	if h.previews != nil {
+		if !h.presignPreviewGate(c, currentUser, filename, filesize) {
+			return
+		}
+	} else if err := h.validateFile(mockHeader, currentUser.SubscriptionTier); err != nil {
 		log.Printf("GetPresignedUploadURL: File validation failed: %v", err)
 		if !h.presignCreditsFallback(c, currentUser, filename, filesize) {
 			if !c.Writer.Written() {
@@ -242,9 +255,23 @@ func (h *UploadHandler) ConfirmUpload(c *gin.Context) {
 		return
 	}
 
+	noiseReduction := c.PostForm("noise_reduction") == "true"
+
+	// Previews are not charged here: they are paid at unlock. previewPaying picks the queue.
+	isPreview, previewPaying := h.previews != nil, false
+	if isPreview {
+		var ok bool
+		previewPaying, ok = h.startPreview(c, currentUser, audioFile, key)
+		if !ok {
+			h.cleanup(c, fileID, fileFormat)
+			return
+		}
+		isPremium = true // full-quality output: the preview is of the file the user buys
+	}
+
 	// Decide who pays (credits enabled only). Empty source = column default 'legacy'.
 	var billing credits.BillingDecision
-	if h.credits != nil {
+	if h.credits != nil && !isPreview {
 		var ok bool
 		billing, ok = h.resolveConfirmBilling(c, currentUser, audioFile, key)
 		if !ok {
@@ -268,6 +295,12 @@ func (h *UploadHandler) ConfirmUpload(c *gin.Context) {
 		CreatedAt:     time.Now(),
 		BillingSource: billing.Source,
 	}
+	if isPreview {
+		job.IsPreview = true
+		job.Preset = c.PostForm("preset")
+		job.ProcessingMode = string(processingMode)
+		job.NoiseReduction = noiseReduction
+	}
 
 	log.Printf("ConfirmUpload: Creating job record for file %s with jobID %s and UserID '%s'", fileID, jobID, job.UserID)
 
@@ -278,14 +311,14 @@ func (h *UploadHandler) ConfirmUpload(c *gin.Context) {
 		return
 	}
 
-	noiseReduction := c.PostForm("noise_reduction") == "true"
-
 	task := audio.ProcessTask{
 		JobID:          jobID,
 		FileID:         fileID,
 		TargetLUFS:     targetLUFS,
 		UserID:         userIDFromContext,
 		IsPremium:      isPremium,
+		IsPreview:      isPreview,
+		Priority:       previewPaying,
 		ProcessingMode: processingMode,
 		NoiseReduction: noiseReduction,
 	}
@@ -618,6 +651,7 @@ func (h *UploadHandler) GetStatus(c *gin.Context) {
 			if status == "completed" && h.credits != nil {
 				if job, err := h.metadata.GetJobByFileID(c.Request.Context(), fileID); err == nil {
 					h.addCreditsUsed(c.Request.Context(), job, response)
+					addPreviewURL(job, response)
 				}
 			}
 
@@ -664,6 +698,7 @@ func (h *UploadHandler) GetStatus(c *gin.Context) {
 
 	if job.Status == "completed" && h.credits != nil {
 		h.addCreditsUsed(c.Request.Context(), job, response)
+		addPreviewURL(job, response)
 	}
 
 	c.JSON(http.StatusOK, response)
@@ -715,6 +750,20 @@ func (h *UploadHandler) RetryJob(c *gin.Context) {
 	// Default to precise mode for retry (we don't store this in the job)
 	processingMode := audio.ModePrecise
 
+	// A failed preview runs again unpaid, at full quality, with its own settings.
+	priority := false
+	if job.IsPreview {
+		isPremium = true
+		if mode, err := audio.ValidateProcessingMode(job.ProcessingMode); err == nil {
+			processingMode = mode
+		}
+		if h.previews != nil {
+			if paying, err := h.previews.IsPaying(c.Request.Context(), user); err == nil {
+				priority = paying
+			}
+		}
+	}
+
 	// Get target LUFS (use default if not set)
 	targetLUFS := audio.DefaultLUFS
 	if job.TargetLUFS != nil {
@@ -728,7 +777,10 @@ func (h *UploadHandler) RetryJob(c *gin.Context) {
 		UserID:         job.UserID,
 		TargetLUFS:     targetLUFS,
 		IsPremium:      isPremium,
+		IsPreview:      job.IsPreview,
+		Priority:       priority,
 		ProcessingMode: processingMode,
+		NoiseReduction: job.IsPreview && job.NoiseReduction,
 	}
 	if creditJob {
 		task.BillingSource = credits.SourceCredits

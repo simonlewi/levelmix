@@ -356,6 +356,17 @@ ProcessingComplete:
 		}
 	}
 
+	// A preview replaced or logged out of while it ran is already expired and its
+	// files deleted: remove what this run uploaded instead of completing it.
+	if task.IsPreview && p.isCancelled(ctx, task.FileID) {
+		for _, key := range append(PreviewKeys(task.FileID, task.JobID), p.audioStorage.GetProcessedKey(task.FileID, outputFormat)) {
+			if err := p.audioStorage.Delete(ctx, key); err != nil {
+				log.Printf("[WARN] Failed to delete %s of cancelled preview: %v", key, err)
+			}
+		}
+		return p.cancelJob(ctx, job, task.FileID)
+	}
+
 	// Mark as completed
 	job.OutputFormat = outputFormat
 	completedNow := time.Now()
@@ -533,7 +544,26 @@ func (p *Processor) updateUserStats(ctx context.Context, userID string, job *sto
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	stats, err := p.metadataStorage.GetUserStats(ctx, userID)
+	// Get the audio file to access duration
+	audioFile, err := p.metadataStorage.GetAudioFile(ctx, job.AudioFileID)
+	if err != nil {
+		log.Printf("[ERROR] Failed to get audio file for stats update: %v", err)
+		return
+	}
+
+	// Use audio file duration instead of job execution time
+	if audioFile.DurationSeconds != nil && *audioFile.DurationSeconds > 0 {
+		// Credit-paid jobs only count toward the lifetime total.
+		RecordProcessingTime(ctx, p.metadataStorage, userID, *audioFile.DurationSeconds, job.BillingSource != credits.SourceCredits)
+	} else {
+		log.Printf("[WARN] Audio file %s has no duration, cannot update stats", job.AudioFileID)
+	}
+}
+
+// RecordProcessingTime adds seconds of processed audio to the user's lifetime total,
+// and to this month's total when monthly is true.
+func RecordProcessingTime(ctx context.Context, meta storage.MetadataStorage, userID string, seconds int, monthly bool) {
+	stats, err := meta.GetUserStats(ctx, userID)
 	if err != nil {
 		stats = &storage.UserUploadStats{
 			UserID:                     userID,
@@ -546,40 +576,24 @@ func (p *Processor) updateUserStats(ctx context.Context, userID string, job *sto
 		}
 	}
 
-	// Get the audio file to access duration
-	audioFile, err := p.metadataStorage.GetAudioFile(ctx, job.AudioFileID)
-	if err != nil {
-		log.Printf("[ERROR] Failed to get audio file for stats update: %v", err)
-		return
+	// Check for monthly reset before updating
+	currentMonthStart := getMonthStart(time.Now())
+	if stats.MonthResetAt.Before(currentMonthStart) {
+		log.Printf("[INFO] Monthly reset during stats update for user %s", userID)
+		stats.ProcessingTimeThisMonth = 0
+		stats.MonthResetAt = currentMonthStart
 	}
 
-	// Use audio file duration instead of job execution time
-	if audioFile.DurationSeconds != nil && *audioFile.DurationSeconds > 0 {
-		audioDuration := *audioFile.DurationSeconds
+	stats.TotalProcessingTimeSeconds += seconds
+	if monthly {
+		stats.ProcessingTimeThisMonth += seconds
+	}
 
-		// Check for monthly reset before updating
-		currentMonthStart := getMonthStart(time.Now())
-		if stats.MonthResetAt.Before(currentMonthStart) {
-			log.Printf("[INFO] Monthly reset during stats update for user %s", userID)
-			stats.ProcessingTimeThisMonth = 0
-			stats.MonthResetAt = currentMonthStart
-		}
+	log.Printf("[INFO] Updated stats for user %s: +%ds audio processed (Monthly: %ds, Total: %ds)",
+		userID, seconds, stats.ProcessingTimeThisMonth, stats.TotalProcessingTimeSeconds)
 
-		// Update both total and monthly processing time with audio duration.
-		// Credit-paid jobs only count toward the lifetime total.
-		stats.TotalProcessingTimeSeconds += audioDuration
-		if job.BillingSource != credits.SourceCredits {
-			stats.ProcessingTimeThisMonth += audioDuration
-		}
-
-		log.Printf("[INFO] Updated stats for user %s: +%ds audio processed (Monthly: %ds, Total: %ds)",
-			userID, audioDuration, stats.ProcessingTimeThisMonth, stats.TotalProcessingTimeSeconds)
-
-		if err := p.metadataStorage.UpdateUserStats(ctx, stats); err != nil {
-			log.Printf("[ERROR] Failed to update user stats: %v", err)
-		}
-	} else {
-		log.Printf("[WARN] Audio file %s has no duration, cannot update stats", job.AudioFileID)
+	if err := meta.UpdateUserStats(ctx, stats); err != nil {
+		log.Printf("[ERROR] Failed to update user stats: %v", err)
 	}
 }
 

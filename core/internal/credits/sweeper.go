@@ -92,6 +92,8 @@ func (s *Sweeper) sweepOne(ctx context.Context, e storage.CreditEntry) (bool, er
 	case job.Status == "completed":
 		return false, nil
 	case job.Status == "failed" || job.Status == "cancelled":
+	case job.Status == "expired":
+		// An unpaid preview whose unlock was charged but never marked: it was not delivered.
 	case job.Status == "queued" || job.Status == "processing":
 		msg := "Processing failed"
 		job.Status = "failed"

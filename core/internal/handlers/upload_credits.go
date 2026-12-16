@@ -164,6 +164,11 @@ func (h *UploadHandler) refundJob(ctx context.Context, userID, jobID string, cyc
 // respondNotEnoughCredits answers 402 with a message the upload page shows next to a
 // Buy credits button. cost is 0 when the file has not been measured yet.
 func (h *UploadHandler) respondNotEnoughCredits(c *gin.Context, userID string, cost int64) {
+	h.respondNotEnoughCreditsTo(c, userID, cost, "/pricing")
+}
+
+// respondNotEnoughCreditsTo is respondNotEnoughCredits with the Buy credits link set.
+func (h *UploadHandler) respondNotEnoughCreditsTo(c *gin.Context, userID string, cost int64, buyURL string) {
 	balance, err := h.credits.Balance(c.Request.Context(), userID)
 	if err != nil {
 		log.Printf("credits: balance for %s: %v", userID, err)
@@ -174,7 +179,7 @@ func (h *UploadHandler) respondNotEnoughCredits(c *gin.Context, userID string, c
 	}
 	c.JSON(http.StatusPaymentRequired, gin.H{
 		"error":           msg,
-		"buy_credits_url": "/pricing",
+		"buy_credits_url": buyURL,
 		"cost_units":      cost,
 		"balance_units":   balance,
 	})
