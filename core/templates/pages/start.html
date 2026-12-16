@@ -238,8 +238,8 @@
             <div class="wrap">
                 <h1 data-animate="up" data-delay="0">No more volume jumps.</h1>
                 <p class="sub" data-animate="up" data-delay="80">One track too quiet. The next too loud. LevelMix automatically corrects your audio &mdash; upload, process, download. Done.</p>
-                <a href="/register" class="btn-sand cta-lg" data-animate="up" data-delay="160">Start Free &mdash; No Card Required</a>
-                <p class="trust-line" data-animate="up" data-delay="220">Free account &middot; 2 hours processing included &middot; Cancel anytime</p>
+                <a href="/register" class="btn-sand cta-lg" data-animate="up" data-delay="160">{{if .PreviewEnabled}}Preview Your Track Free &mdash; No Card Required{{else}}Start Free &mdash; No Card Required{{end}}</a>
+                <p class="trust-line" data-animate="up" data-delay="220">{{if .PreviewEnabled}}Free account &middot; Hear the result before you pay{{else}}Free account &middot; 2 hours processing included &middot; Cancel anytime{{end}}</p>
                 <div class="waveform" data-animate="up" data-delay="320">
                     <img src="/static/images/levelmix-before-after.webp"
                          alt="A podcast waveform before and after LevelMix: uneven and quiet on the left, evened out and consistent on the right">
@@ -278,8 +278,8 @@
         <!-- 4. Pricing anchor -->
         <section class="pricing-anchor">
             <div class="wrap">
-                <p class="lead" data-animate="up" data-delay="0">Free to start. Upgrade when you need more.</p>
-                <p class="tiers" data-animate="up" data-delay="100">Free: 2 hrs/month &nbsp;&middot;&nbsp; Premium: &euro;9/mo, 10 hrs &nbsp;&middot;&nbsp; Pro: &euro;24/mo, 40 hrs</p>
+                <p class="lead" data-animate="up" data-delay="0">{{if .PreviewEnabled}}Hear it before you pay.{{else}}Free to start. Upgrade when you need more.{{end}}</p>
+                <p class="tiers" data-animate="up" data-delay="100">{{if .PreviewEnabled}}Preview free. Pay with credits for the tracks you keep. Credits don't expire.{{else}}Free: 2 hrs/month &nbsp;&middot;&nbsp; Premium: &euro;9/mo, 10 hrs &nbsp;&middot;&nbsp; Pro: &euro;24/mo, 40 hrs{{end}}</p>
                 <a href="/pricing" class="btn-arctic cta-lg" data-animate="up" data-delay="180">See full pricing</a>
             </div>
         </section>
@@ -288,8 +288,8 @@
         <section class="final-cta">
             <div class="wrap">
                 <h2 data-animate="up" data-delay="0">No more volume jumps.</h2>
-                <a href="/register" class="btn-sand cta-lg" data-animate="up" data-delay="100">Start Free &mdash; No Card Required</a>
-                <p class="value-line" data-animate="up" data-delay="180">Your first 2 hours are free. No card needed.</p>
+                <a href="/register" class="btn-sand cta-lg" data-animate="up" data-delay="100">{{if .PreviewEnabled}}Preview Your Track Free &mdash; No Card Required{{else}}Start Free &mdash; No Card Required{{end}}</a>
+                <p class="value-line" data-animate="up" data-delay="180">{{if .PreviewEnabled}}Listen first. Pay only when you're happy.{{else}}Your first 2 hours are free. No card needed.{{end}}</p>
             </div>
         </section>
 

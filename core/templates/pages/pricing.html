@@ -16,7 +16,7 @@
         </h1>
         {{if .CreditsEnabled}}
         <p class="text-lg text-text-secondary max-w-2xl mx-auto">
-            Buy credits once and use them whenever you need them. Start free.
+            Buy credits once and use them whenever you need them. {{if .PreviewEnabled}}Preview every track free first.{{else}}Start free.{{end}}
         </p>
         {{else}}
         <p class="text-lg text-text-secondary max-w-2xl mx-auto">
@@ -78,6 +78,38 @@
             </div>
             {{end}}
 
+            {{if .PreviewEnabled}}
+            <!-- Preview -->
+            <div class="bg-surface-container-high rounded-xl p-10 flex flex-col hover-lift" data-animate="up">
+                <div class="mb-8">
+                    <h3 class="label-sm text-text-tertiary mb-2">Preview</h3>
+                    <p class="text-text-secondary text-sm mb-4">Listen before you pay</p>
+                    <div>
+                        <span class="text-4xl font-bold text-text-primary">{{if eq .Currency "sek"}}0 kr{{else if eq .Currency "usd"}}$0{{else}}€0{{end}}</span>
+                        <span class="text-text-tertiary text-sm ml-2">before you pay</span>
+                    </div>
+                </div>
+
+                <ul class="space-y-4 mb-10 flex-grow text-sm text-text-secondary">
+                    <li class="flex items-center gap-3">
+                        <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                        Hear every preset before you pay
+                    </li>
+                    <li class="flex items-center gap-3">
+                        <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                        MP3, WAV and FLAC
+                    </li>
+                    <li class="flex items-center gap-3">
+                        <span class="material-symbols-outlined text-arctic" style="font-size: 18px;">check</span>
+                        Pay only for the tracks you keep
+                    </li>
+                </ul>
+
+                <a href="/upload" class="btn-ghost text-center" style="text-decoration: none; padding: 0.75rem 1.25rem;">
+                    Try a preview
+                </a>
+            </div>
+            {{else}}
             <!-- Free Tier -->
             <div class="bg-surface-container-high rounded-xl p-10 flex flex-col hover-lift" data-animate="up">
                 <div class="mb-8">
@@ -108,6 +140,7 @@
                     Get Started
                 </a>
             </div>
+            {{end}}
         </div>
 
         <p class="text-center text-text-tertiary text-sm mt-8">
@@ -267,7 +300,7 @@
             {{if .CreditsEnabled}}
             <div class="bg-surface-container-high p-6 rounded-xl">
                 <h3 class="text-lg font-semibold text-arctic mb-3">How do credits work?</h3>
-                <p class="text-text-secondary">1 credit covers 3 minutes of audio. A 60-minute file uses 20 credits. Your free monthly time is used first for MP3 files; credits cover everything else.</p>
+                <p class="text-text-secondary">1 credit covers 3 minutes of audio. A 60-minute file uses 20 credits. {{if .PreviewEnabled}}You preview free and only pay when you unlock a track.{{else}}Your free monthly time is used first for MP3 files; credits cover everything else.{{end}}</p>
             </div>
 
             <div class="bg-surface-container-high p-6 rounded-xl">
@@ -282,12 +315,12 @@
 
             <div class="bg-surface-container-high p-6 rounded-xl">
                 <h3 class="text-lg font-semibold text-arctic mb-3">What audio formats do you support?</h3>
-                <p class="text-text-secondary">The free monthly time covers MP3 files. With credits you can process MP3, WAV, and FLAC.</p>
+                <p class="text-text-secondary">{{if .PreviewEnabled}}You can preview and process MP3, WAV and FLAC.{{else}}The free monthly time covers MP3 files. With credits you can process MP3, WAV, and FLAC.{{end}}</p>
             </div>
 
             <div class="bg-surface-container-high p-6 rounded-xl">
                 <h3 class="text-lg font-semibold text-arctic mb-3">Is there a file size limit?</h3>
-                <p class="text-text-secondary">Free processing supports MP3 files up to 300MB. With credits you can upload files up to 5GB.</p>
+                <p class="text-text-secondary">{{if .PreviewEnabled}}Files up to 5GB.{{else}}Free processing supports MP3 files up to 300MB. With credits you can upload files up to 5GB.{{end}}</p>
             </div>
             {{else}}
             <div class="bg-surface-container-high p-6 rounded-xl">
@@ -368,7 +401,7 @@
             </p>
             <div class="flex flex-col sm:flex-row gap-4 justify-center">
                 <a href="/upload" class="btn-sand" style="text-decoration: none; padding: 0.875rem 2rem;">
-                    Try Free Now
+                    {{if .PreviewEnabled}}Preview a track free{{else}}Try Free Now{{end}}
                 </a>
                 {{if .CreditsEnabled}}
                 <a href="#credits" class="btn-arctic" style="text-decoration: none; padding: 0.875rem 2rem;">

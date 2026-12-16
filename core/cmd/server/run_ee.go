@@ -272,8 +272,16 @@ func run() {
 	r.GET("/download/:id", authMiddleware.OptionalAuth(), downloadHandler.HandleDownload)
 
 	// Public routes with template context
+	// previewFlag lets templates swap their free-tier copy for preview copy.
+	previewFlag := func(c *gin.Context) {
+		if previewManager != nil {
+			c.Set("PreviewEnabled", true)
+		}
+		c.Next()
+	}
+
 	public := r.Group("/")
-	public.Use(handlers.TemplateContext(GitCommit))
+	public.Use(handlers.TemplateContext(GitCommit), previewFlag)
 	public.Use(authMiddleware.TemplateContext())
 	{
 		public.GET("/login", authHandler.ShowLogin)
@@ -292,7 +300,7 @@ func run() {
 
 	// Public routes (no authentication required)
 	publicOpen := r.Group("/")
-	publicOpen.Use(handlers.TemplateContext(GitCommit))
+	publicOpen.Use(handlers.TemplateContext(GitCommit), previewFlag)
 	publicOpen.Use(authMiddleware.TemplateContext())
 	{
 		publicOpen.GET("/", pricingHandler.ShowHome)
@@ -307,7 +315,7 @@ func run() {
 
 	// Protected routes requiring authentication
 	protected := r.Group("/")
-	protected.Use(handlers.TemplateContext(GitCommit))
+	protected.Use(handlers.TemplateContext(GitCommit), previewFlag)
 	protected.Use(authMiddleware.TemplateContext())
 	protected.Use(authMiddleware.RequireAuth())
 	{
@@ -324,6 +332,7 @@ func run() {
 					uploadHandler.AddUploadPageCreditData(c, u, templateData)
 				}
 			}
+			uploadHandler.AddRerunData(c, templateData)
 
 			c.HTML(http.StatusOK, "upload.html", templateData)
 		})
