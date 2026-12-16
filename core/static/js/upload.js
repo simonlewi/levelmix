@@ -63,6 +63,14 @@ function formatCreditCount(units) {
     return n === 1 ? '1 credit' : `${n} credits`;
 }
 
+// Seconds as m:ss, or h:mm:ss from one hour: the exact length that is charged.
+function formatLength(seconds) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor(seconds / 60) % 60;
+    const s = String(seconds % 60).padStart(2, '0');
+    return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
 // Estimate from the browser's reading of the file; the server measures the exact length after upload.
 function showCreditEstimate(file) {
     const el = document.getElementById('credit-estimate');
@@ -80,7 +88,7 @@ function showCreditEstimate(file) {
         const seconds = Math.floor(probe.duration);
         if (!isFinite(seconds) || seconds <= 0) return;
         const units = seconds * creditAudioRate;
-        el.textContent = `This will use ${formatCreditCount(units)} (${Math.ceil(seconds / 60)} min).`;
+        el.textContent = `This will use ${formatCreditCount(units)} (${formatLength(seconds)}).`;
         if (units > creditBalance) {
             el.textContent += ` You have ${formatCreditCount(creditBalance)}. `;
             const link = document.createElement('a');

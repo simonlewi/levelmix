@@ -634,3 +634,15 @@ func TestUploadPrefillOnlyForOwnRerunnablePreview(t *testing.T) {
 	j.UnlockedAt = &past
 	noPrefill("unlocked", "owner")
 }
+
+func TestDescribeUnitsShowsExactLength(t *testing.T) {
+	for units, want := range map[int64]string{
+		34:   "0.2 credits (0:34)",
+		182:  "1 credit (3:02)",
+		3723: "20.7 credits (1:02:03)",
+	} {
+		if got := describeUnits(units); got != want {
+			t.Errorf("describeUnits(%d) = %q, want %q", units, got, want)
+		}
+	}
+}

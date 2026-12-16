@@ -195,10 +195,19 @@ func formatCredits(units int64) string {
 	return s + " credits"
 }
 
-// describeUnits is "N credits (M min)" for an audio job's cost.
+// describeUnits is "N credits (m:ss)" for an audio job's cost, with the exact
+// length that is charged (audio: 1 unit per second).
 func describeUnits(units int64) string {
-	minutes := (units + 59) / 60 // audio: 1 unit per second
-	return fmt.Sprintf("%s (%d min)", formatCredits(units), minutes)
+	return fmt.Sprintf("%s (%s)", formatCredits(units), formatLength(units))
+}
+
+// formatLength is seconds as m:ss, or h:mm:ss from one hour.
+func formatLength(seconds int64) string {
+	h, m, s := seconds/3600, seconds/60%60, seconds%60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%d:%02d", m, s)
 }
 
 // AddUploadPageCreditData adds what the upload page needs to estimate a file's credit
