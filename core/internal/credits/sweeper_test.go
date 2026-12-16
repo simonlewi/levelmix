@@ -77,6 +77,11 @@ func TestSweep(t *testing.T) {
 	gone := addJob("queued", 0)
 	delete(jobs.jobs, gone)
 	weird := addJob("uploaded", 0)
+	// Preview unlocks reserve after the job completed (section 2.6 of the preview plan).
+	unlocked := addJob("completed", 0)
+	jobs.jobs[unlocked].IsPreview = true
+	expiredPreview := addJob("expired", 0)
+	jobs.jobs[expiredPreview].IsPreview = true
 
 	sw := NewSweeper(store, jobs)
 
@@ -91,12 +96,12 @@ func TestSweep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 6 {
-		t.Fatalf("released %d, want 6", n)
+	if n != 7 {
+		t.Fatalf("released %d, want 7", n)
 	}
 	after, _ := store.GetBalance(ctx, user)
-	if after-before != 600 {
-		t.Fatalf("balance +%d, want +600", after-before)
+	if after-before != 700 {
+		t.Fatalf("balance +%d, want +700", after-before)
 	}
 
 	for _, c := range []struct {
@@ -114,6 +119,8 @@ func TestSweep(t *testing.T) {
 		{"current completed cycle", retried, 1, false},
 		{"job gone", gone, 0, true},
 		{"unknown status left alone", weird, 0, false},
+		{"unlocked preview keeps charge", unlocked, 0, false},
+		{"expired preview refunded", expiredPreview, 0, true},
 	} {
 		if got := released(c.id, c.cycle); got != c.want {
 			t.Errorf("%s: released=%v, want %v", c.name, got, c.want)

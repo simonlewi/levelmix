@@ -2,10 +2,15 @@ package handlers
 
 import (
 	"net/http"
+	"regexp"
 
 	"github.com/gin-gonic/gin"
 	"github.com/simonlewi/levelmix/pkg/storage"
 )
+
+// previewReturnPath matches the only pages a credit checkout may return to
+// (the same rule as the enterprise checkout handler).
+var previewReturnPath = regexp.MustCompile(`^/preview/[A-Za-z0-9-]{1,64}$`)
 
 type PaymentSuccessHandler struct{}
 
@@ -32,6 +37,9 @@ func (h *PaymentSuccessHandler) ShowPaymentSuccess(c *gin.Context) {
 		"TierName":    tierName,
 		"Credits":     c.Query("type") == "credits",
 	})
+	if ret := c.Query("return"); previewReturnPath.MatchString(ret) {
+		templateData["ReturnURL"] = ret
+	}
 
 	c.HTML(http.StatusOK, "payment-success.html", templateData)
 }

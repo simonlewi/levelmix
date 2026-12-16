@@ -160,6 +160,27 @@ func TestPreviewStorageTurso(t *testing.T) {
 		if got.UnlockedAt == nil || got.BillingSource != "credits" {
 			t.Fatalf("unlocked=%v source=%q", got.UnlockedAt, got.BillingSource)
 		}
+		// A paid job is never expired.
+		if ok, err := ts.ExpirePreview(ctx, job.ID); err != nil || ok {
+			t.Fatalf("ExpirePreview on unlocked = %v, %v; want false", ok, err)
+		}
+		if got, _ := ts.GetJob(ctx, job.ID); got.Status != "completed" {
+			t.Fatalf("unlocked job status = %q", got.Status)
+		}
+	})
+
+	t.Run("expired or unfinished preview cannot be unlocked", func(t *testing.T) {
+		job := newPreview(t, 60, "completed", now)
+		if ok, err := ts.ExpirePreview(ctx, job.ID); err != nil || !ok {
+			t.Fatalf("ExpirePreview = %v, %v; want true", ok, err)
+		}
+		if ok, err := ts.MarkUnlocked(ctx, job.ID, "credits", now); err != nil || ok {
+			t.Fatalf("MarkUnlocked on expired = %v, %v; want false", ok, err)
+		}
+		running := newPreview(t, 60, "processing", now)
+		if ok, err := ts.MarkUnlocked(ctx, running.ID, "credits", now); err != nil || ok {
+			t.Fatalf("MarkUnlocked on processing = %v, %v; want false", ok, err)
+		}
 	})
 
 	t.Run("pending, budget and expiry", func(t *testing.T) {
@@ -196,14 +217,14 @@ func TestPreviewStorageTurso(t *testing.T) {
 			t.Errorf("pending not oldest first: %v", pos)
 		}
 
-		// Last 24 h, not unlocked: queued 300 + ready 400 + failed 500 (+ 200 from the first
-		// subtest, which also ran within 24 h and was not unlocked). old and paid are out.
+		// Last 24 h, not unlocked: queued 300 + ready 400 + failed 500, plus 200 and 60+60
+		// from the earlier subtests (expired and processing count too). old and paid are out.
 		secs, err := ts.PreviewSecondsSince(ctx, userID, now.Add(-24*time.Hour))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if secs != 300+400+500+200 {
-			t.Errorf("PreviewSecondsSince = %d, want %d", secs, 300+400+500+200)
+		if want := 300 + 400 + 500 + 200 + 60 + 60; secs != want {
+			t.Errorf("PreviewSecondsSince = %d, want %d", secs, want)
 		}
 
 		if err := ts.SetPreviewReady(ctx, ready.ID, 400, now.Add(-time.Minute).In(plus5)); err != nil {
@@ -215,16 +236,27 @@ func TestPreviewStorageTurso(t *testing.T) {
 		if err := ts.SetPreviewReady(ctx, paid.ID, 700, now.Add(-time.Hour)); err != nil {
 			t.Fatal(err)
 		}
-		expired, err := ts.ListExpiredPreviews(ctx, now)
+		// failed was last updated 20 min ago; oldFailed 3 h ago (UTC, as the driver's
+		// CURRENT_TIMESTAMP default writes it).
+		oldFailed := newPreview(t, 100, "failed", now.Add(-3*time.Hour))
+		if _, err := db.Exec(`UPDATE processing_jobs SET updated_at = ? WHERE id = ?`,
+			now.Add(-3*time.Hour).UTC().Format("2006-01-02 15:04:05"), oldFailed.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`UPDATE processing_jobs SET updated_at = ? WHERE id = ?`,
+			now.Add(-20*time.Minute).In(plus5), failed.ID); err != nil {
+			t.Fatal(err)
+		}
+		expired, err := ts.ListExpiredPreviews(ctx, now, now.Add(-2*time.Hour))
 		if err != nil {
 			t.Fatal(err)
 		}
 		got = ids(expired)
-		if !got[ready.ID] {
-			t.Errorf("expired preview not listed")
+		if !got[ready.ID] || !got[oldFailed.ID] {
+			t.Errorf("expired preview or old failed preview not listed")
 		}
-		if got[old.ID] || got[paid.ID] || got[queued.ID] {
-			t.Errorf("listed a preview that is not expired, is unlocked or not ready")
+		if got[old.ID] || got[paid.ID] || got[queued.ID] || got[failed.ID] {
+			t.Errorf("listed a preview that is not expired, is unlocked, not ready or failed recently")
 		}
 	})
 

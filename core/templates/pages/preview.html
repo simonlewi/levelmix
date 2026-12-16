@@ -1,0 +1,44 @@
+{{template "base.html" .}}
+
+{{define "title"}}Preview - LevelMix{{end}}
+
+{{define "preview_content"}}
+<div class="flex items-center justify-center min-h-screen px-6">
+    <div class="mx-auto w-full" style="max-width: 1200px;">
+        <div id="preview" class="bg-surface-container-high rounded-xl p-8"
+             data-file-id="{{.fileID}}" data-job-id="{{.jobID}}"
+             data-preset="{{.preset}}" data-processing-mode="{{.processingMode}}" data-noise-reduction="{{.noiseReduction}}"
+             {{if .expiresAt}}data-expires-at="{{.expiresAt}}"{{end}}>
+            <h2 class="text-2xl font-bold text-text-primary mb-2">Preview</h2>
+            <p class="text-text-secondary mb-6 truncate">{{.fileName}}</p>
+
+            {{if .expired}}
+            <p class="text-text-secondary mb-6">This preview has expired. Upload the file again.</p>
+            <a href="/upload" class="btn-sand block w-full text-center" style="text-decoration: none; padding: 0.875rem 1.5rem;">Upload</a>
+            {{else if eq .status "completed"}}
+            <p class="text-text-tertiary text-sm mb-6">Preview at 128 kbps. Full quality is included when you unlock.</p>
+
+            <div class="pt-2 space-y-3">
+                <button id="unlock-button" class="btn-sand block w-full text-center" style="padding: 0.875rem 1.5rem;">
+                    {{if .coveredByPlan}}Unlock (included in your plan){{else if .costText}}Unlock for {{.costText}}{{else}}Unlock{{end}}
+                </button>
+                {{if .balanceText}}
+                <p class="text-text-tertiary text-sm text-center">Your balance: {{.balanceText}}</p>
+                {{end}}
+                <p id="unlock-error" class="text-error text-sm text-center hidden"></p>
+                <a id="buy-credits" href="/pricing?return=/preview/{{.fileID}}" class="btn-arctic block w-full text-center hidden" style="text-decoration: none; padding: 0.875rem 1.5rem;">Buy credits</a>
+                <a href="/upload?file={{.fileID}}" class="btn-ghost block w-full text-center" style="text-decoration: none; padding: 0.875rem 1.5rem;">Try another preset</a>
+            </div>
+
+            <p class="text-text-tertiary text-sm mt-6">Unpaid previews are deleted after 2 hours or when you log out.</p>
+            {{else if eq .status "failed"}}
+            <p class="text-text-secondary mb-6">Processing failed. You can retry it from your dashboard.</p>
+            <a href="/dashboard" class="btn-ghost block w-full text-center" style="text-decoration: none; padding: 0.875rem 1.5rem;">Go to Dashboard</a>
+            {{else}}
+            <p class="text-text-secondary">Your preview is still being prepared. Reload this page in a moment.</p>
+            {{end}}
+        </div>
+    </div>
+</div>
+<script src="/static/js/preview.js"></script>
+{{end}}

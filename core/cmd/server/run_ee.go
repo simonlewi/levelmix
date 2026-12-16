@@ -18,6 +18,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/hibiken/asynq"
 	"github.com/joho/godotenv"
+	"github.com/redis/go-redis/v9"
 
 	ee_auth "github.com/simonlewi/levelmix-enterprise/auth"
 	"github.com/simonlewi/levelmix-enterprise/marketing"
@@ -27,6 +28,7 @@ import (
 	"github.com/simonlewi/levelmix/core/internal/audio"
 	"github.com/simonlewi/levelmix/core/internal/credits"
 	"github.com/simonlewi/levelmix/core/internal/handlers"
+	"github.com/simonlewi/levelmix/core/internal/previews"
 	"github.com/simonlewi/levelmix/pkg/email"
 	"github.com/simonlewi/levelmix/pkg/storage"
 )
@@ -150,6 +152,18 @@ func run() {
 	verificationHandler := ee_auth.NewVerificationHandler(metadataStorage)
 	healthHandler := handlers.NewHealthHandler(metadataStorage, os.Getenv("REDIS_URL"))
 	cookieHandler := handlers.NewCookieHandler(metadataStorage)
+	// Previews (PREVIEW_ENABLED, needs CREDITS_ENABLED): uploads are processed unpaid
+	// and charged at unlock.
+	var previewManager *previews.Manager
+	if os.Getenv("PREVIEW_ENABLED") == "true" {
+		if creditsService == nil {
+			log.Println("Warning: PREVIEW_ENABLED needs CREDITS_ENABLED; previews stay off")
+		} else {
+			previewManager = previews.NewManager(audioStorage, metadataStorage, creditStore, previewRedis())
+			uploadHandler.EnablePreviews(previewManager)
+			log.Println("Previews enabled")
+		}
+	}
 	if creditsService != nil {
 		uploadHandler.EnableCredits(creditsService, creditStore)
 		dashboardHandler.EnableCredits(creditsService)
@@ -160,6 +174,9 @@ func run() {
 	// Initialize auth
 	authMiddleware := ee_auth.NewMiddleware(metadataStorage)
 	authHandler := ee_auth.NewHandler(metadataStorage, authMiddleware, emailService)
+	if previewManager != nil {
+		authHandler.OnLogout(previewManager.DeletePending)
+	}
 
 	// Resend unsubscribe webhook — only wired when RESEND_WEBHOOK_SECRET is set.
 	var resendWebhook *marketing.WebhookHandler
@@ -184,6 +201,7 @@ func run() {
 	homeTemplate := filepath.Join(projectRoot, "core", "templates", "pages", "home.html")
 	uploadTemplate := filepath.Join(projectRoot, "core", "templates", "pages", "upload.html")
 	resultsTemplate := filepath.Join(projectRoot, "core", "templates", "pages", "results.html")
+	previewTemplate := filepath.Join(projectRoot, "core", "templates", "pages", "preview.html")
 	aboutTemplate := filepath.Join(projectRoot, "core", "templates", "pages", "about.html")
 	pricingTemplate := filepath.Join(projectRoot, "core", "templates", "pages", "pricing.html")
 	paymentSuccessTemplate := filepath.Join(projectRoot, "core", "templates", "pages", "payment-success.html")
@@ -209,6 +227,7 @@ func run() {
 		homeTemplate,
 		uploadTemplate,
 		resultsTemplate,
+		previewTemplate,
 		aboutTemplate,
 		pricingTemplate,
 		howToUseTemplate,
@@ -313,6 +332,13 @@ func run() {
 		protected.POST("/upload", uploadHandler.HandleUpload)
 		protected.POST("/cancel/:id", uploadHandler.CancelJob)
 		protected.POST("/retry/:id", uploadHandler.RetryJob)
+		if previewManager != nil {
+			protected.GET("/preview/:id", uploadHandler.ShowPreview)
+			protected.GET("/api/preview/:id/peaks", uploadHandler.PreviewPeaks)
+			protected.GET("/api/preview/:id/clip/:which", uploadHandler.PreviewClip)
+			protected.POST("/api/preview/:id/rerun", uploadHandler.RerunPreview)
+			protected.POST("/api/preview/:id/unlock", uploadHandler.UnlockPreview)
+		}
 
 		protected.GET("/dashboard", dashboardHandler.ShowDashboard)
 		protected.GET("/account/delete", accountHandler.ShowDeleteConfirmation)
@@ -382,6 +408,15 @@ func run() {
 	}
 
 	log.Println("Server exiting")
+}
+
+// previewRedis is the Redis client previews use to stop a replaced job in the worker.
+func previewRedis() *redis.Client {
+	addr := os.Getenv("REDIS_URL")
+	if addr == "" {
+		return nil
+	}
+	return redis.NewClient(&redis.Options{Addr: addr, Password: os.Getenv("REDIS_PASSWORD")})
 }
 
 // configureTrustedProxies sets up proxy trust configuration based on environment

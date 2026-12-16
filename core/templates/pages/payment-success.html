@@ -126,9 +126,15 @@
 
             <!-- Action Buttons -->
             <div class="flex flex-col sm:flex-row gap-4 justify-center">
+                {{if .ReturnURL}}
+                <a href="{{.ReturnURL}}" class="btn-sand" style="text-decoration: none; padding: 0.875rem 2rem;">
+                    Back to Your Preview
+                </a>
+                {{else}}
                 <a href="/upload" class="btn-sand" style="text-decoration: none; padding: 0.875rem 2rem;">
                     Start Processing Audio
                 </a>
+                {{end}}
                 <a href="/dashboard" class="btn-ghost" style="text-decoration: none; padding: 0.875rem 2rem;">
                     Go to Dashboard
                 </a>

@@ -55,11 +55,15 @@ type MetadataStorage interface {
 	// PreviewSecondsSince sums audio_files.duration_seconds of the user's preview jobs
 	// created at or after since that were not unlocked.
 	PreviewSecondsSince(ctx context.Context, userID string, since time.Time) (int, error)
-	// ListExpiredPreviews returns unpaid completed previews whose preview_expires_at is at or before now.
-	ListExpiredPreviews(ctx context.Context, now time.Time) ([]*ProcessingJob, error)
-	// MarkUnlocked sets unlocked_at and billing_source only if the job is not unlocked yet.
-	// It returns false when it was already unlocked.
+	// ListExpiredPreviews returns unpaid previews to delete: completed ones whose
+	// preview_expires_at is at or before now, and failed ones last updated at or before failedBefore.
+	ListExpiredPreviews(ctx context.Context, now, failedBefore time.Time) ([]*ProcessingJob, error)
+	// MarkUnlocked sets unlocked_at and billing_source only if the job is completed and
+	// not unlocked yet. It returns false otherwise (already unlocked, or expired).
 	MarkUnlocked(ctx context.Context, jobID, billingSource string, at time.Time) (bool, error)
+	// ExpirePreview sets status 'expired' on an unpaid preview job. It returns false when
+	// the job is unlocked (or not a preview), so a paid job is never expired.
+	ExpirePreview(ctx context.Context, jobID string) (bool, error)
 
 	// User operations
 	CreateUser(ctx context.Context, user *User) error

@@ -72,6 +72,18 @@ func (h *DownloadHandler) ShowResults(c *gin.Context) {
 		return
 	}
 
+	// An unpaid preview shows its preview page instead.
+	targetLUFS := audioFile.LUFSTarget
+	if job, err := h.metadata.GetJobByFileID(c.Request.Context(), fileID); err == nil {
+		if lockedPreview(job) {
+			c.Redirect(http.StatusFound, "/preview/"+fileID)
+			return
+		}
+		if job.TargetLUFS != nil {
+			targetLUFS = *job.TargetLUFS // a re-run may have used another preset than the upload
+		}
+	}
+
 	// Check if processing is complete
 	if audioFile.Status != "completed" {
 		c.Redirect(http.StatusFound, "/processing/"+fileID)
@@ -82,7 +94,7 @@ func (h *DownloadHandler) ShowResults(c *gin.Context) {
 		"CurrentPage": "results",
 		"fileID":      fileID,
 		"fileName":    audioFile.OriginalFilename,
-		"targetLUFS":  audioFile.LUFSTarget,
+		"targetLUFS":  targetLUFS,
 	})
 }
 
@@ -115,6 +127,10 @@ func (h *DownloadHandler) HandleDownload(c *gin.Context) {
 	if err != nil {
 		log.Printf("Failed to get job for file %s: %v", fileID, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve processing information"})
+		return
+	}
+	if lockedPreview(job) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
 		return
 	}
 

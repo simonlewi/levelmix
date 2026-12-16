@@ -409,7 +409,10 @@ function startStatusPolling(fileId) {
                     cancelBtn.disabled = true;
                 }
 
-                if (data.status === 'completed') {
+                if (data.status === 'completed' && data.previewUrl) {
+                    clearInterval(pollInterval);
+                    window.location.href = data.previewUrl;
+                } else if (data.status === 'completed') {
                     clearInterval(pollInterval);
                     setTimeout(() => showCompletedState(fileId, data), 1000);
                 } else if (data.status === 'failed') {
