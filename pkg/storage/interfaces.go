@@ -27,6 +27,8 @@ type AudioStorage interface {
 	DownloadToFile(ctx context.Context, key string, localPath string) error
 	UploadProcessed(ctx context.Context, fileID string, reader io.Reader, format string) error
 	GetPresignedDownloadURL(ctx context.Context, key string, downloadFilename string, contentType string, duration time.Duration) (string, error)
+	// UploadObject stores reader under exactly key (Upload and UploadProcessed pick their own keys).
+	UploadObject(ctx context.Context, key string, reader io.Reader, contentType string) error
 }
 
 // MetadataStorage handles database operations
@@ -44,6 +46,20 @@ type MetadataStorage interface {
 	GetJobByFileID(ctx context.Context, fileID string) (*ProcessingJob, error)
 	UpdateJobStatus(ctx context.Context, jobID, status string, errorMsg *string) error
 	UpdateJob(ctx context.Context, job *ProcessingJob) error
+
+	// Preview operations
+	// SetPreviewReady stores what the worker measured and when the unpaid preview expires.
+	SetPreviewReady(ctx context.Context, jobID string, decodedDurationSeconds int, expiresAt time.Time) error
+	// ListPendingPreviews returns the user's unpaid previews that are queued, processing or completed, oldest first.
+	ListPendingPreviews(ctx context.Context, userID string) ([]*ProcessingJob, error)
+	// PreviewSecondsSince sums audio_files.duration_seconds of the user's preview jobs
+	// created at or after since that were not unlocked.
+	PreviewSecondsSince(ctx context.Context, userID string, since time.Time) (int, error)
+	// ListExpiredPreviews returns unpaid completed previews whose preview_expires_at is at or before now.
+	ListExpiredPreviews(ctx context.Context, now time.Time) ([]*ProcessingJob, error)
+	// MarkUnlocked sets unlocked_at and billing_source only if the job is not unlocked yet.
+	// It returns false when it was already unlocked.
+	MarkUnlocked(ctx context.Context, jobID, billingSource string, at time.Time) (bool, error)
 
 	// User operations
 	CreateUser(ctx context.Context, user *User) error
@@ -103,6 +119,7 @@ type CreditStorage interface {
 	// GetPack returns (nil, nil) when the pack does not exist.
 	GetPack(ctx context.Context, id string) (*CreditPack, error)
 	ListOpenReservations(ctx context.Context, olderThan time.Time) ([]CreditEntry, error) // reserve w/o matching release, excluding jobs completed in that cycle and deleted users
+	HasPurchase(ctx context.Context, userID string) (bool, error)                         // any 'purchase' ledger entry
 }
 
 // StorageFactory creates storage instances

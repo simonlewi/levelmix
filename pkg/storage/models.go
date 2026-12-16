@@ -37,6 +37,18 @@ type ProcessingJob struct {
 	BillingSource string // "" is stored as 'legacy'
 	MediaType     string // "" is stored as 'audio'
 	CreditCycle   int
+
+	// Preview system. IsPreview, Preset, ProcessingMode and NoiseReduction are
+	// written by CreateJob only. DecodedDurationSeconds and PreviewExpiresAt are
+	// written by SetPreviewReady, UnlockedAt by MarkUnlocked; UpdateJob leaves
+	// all of them alone.
+	IsPreview              bool
+	Preset                 string
+	ProcessingMode         string
+	NoiseReduction         bool
+	DecodedDurationSeconds *int
+	PreviewExpiresAt       *time.Time
+	UnlockedAt             *time.Time // nil on a preview = not paid yet
 }
 
 type User struct {

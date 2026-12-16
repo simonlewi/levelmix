@@ -28,6 +28,10 @@ type ProcessTask struct {
 	// Set only for credit-paid jobs (omitempty keeps other payloads unchanged).
 	BillingSource string `json:"billing_source,omitempty"`
 	CreditCycle   int    `json:"credit_cycle,omitempty"`
+	// Preview jobs (omitempty keeps other payloads unchanged). A preview always
+	// processes at full quality (IsPremium); Priority alone picks its queue.
+	IsPreview bool `json:"is_preview,omitempty"`
+	Priority  bool `json:"priority,omitempty"`
 }
 
 type OutputOptions struct {

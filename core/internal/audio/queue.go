@@ -41,11 +41,16 @@ func (qm *QueueManager) EnqueueProcessing(ctx context.Context, task ProcessTask)
 		return err
 	}
 
+	// Previews always run at full quality (IsPremium), so only Priority decides their queue.
+	priority := task.IsPremium
+	if task.IsPreview {
+		priority = task.Priority
+	}
 	// Determine queue based on processing mode and user tier
 	queueName := QueueStandard
 	if task.ProcessingMode == ModeFast || task.FastMode {
 		queueName = QueueFast // Fast processing gets its own queue
-	} else if task.IsPremium {
+	} else if priority {
 		queueName = QueuePremium
 	}
 

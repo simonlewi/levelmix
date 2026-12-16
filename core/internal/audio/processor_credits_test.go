@@ -98,6 +98,12 @@ func TestProcessTaskPayloadUnchangedWithoutCredits(t *testing.T) {
 	if _, ok := m["credit_cycle"]; ok {
 		t.Fatal("credit_cycle present in non-credit payload")
 	}
+	if _, ok := m["is_preview"]; ok {
+		t.Fatal("is_preview present in non-preview payload")
+	}
+	if _, ok := m["priority"]; ok {
+		t.Fatal("priority present in non-preview payload")
+	}
 }
 
 func TestStaleTaskReason(t *testing.T) {
@@ -114,6 +120,7 @@ func TestStaleTaskReason(t *testing.T) {
 		{"failed skipped", "failed", "credits", 0, 0, true},
 		{"cancelled skipped", "cancelled", "", 0, 0, true},
 		{"completed skipped", "completed", "", 0, 0, true},
+		{"expired preview skipped", "expired", "", 0, 0, true},
 		{"older credit cycle skipped", "queued", "credits", 0, 1, true},
 		{"cycle ignored for non-credit jobs", "queued", "", 0, 1, false},
 	} {

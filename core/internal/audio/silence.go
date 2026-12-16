@@ -180,17 +180,27 @@ func (s *SilenceInfo) TrimFilter() string {
 	}
 
 	// Add small buffer (50ms) to avoid cutting into audio
-	start := s.TrimStart
+	start := s.OutputStart()
 	end := s.TrimEnd
 
-	if s.HasStartSilence && start > 0.05 {
-		start -= 0.05
-	}
 	if s.HasEndSilence && end < s.TotalDuration-0.05 {
 		end += 0.05
 	}
 
 	return fmt.Sprintf("atrim=start=%.3f:end=%.3f,asetpts=PTS-STARTPTS", start, end)
+}
+
+// OutputStart is where the processed audio begins in the original, in seconds:
+// processed time t is original time t + OutputStart. 0 when nothing is trimmed.
+func (s *SilenceInfo) OutputStart() float64 {
+	if !s.NeedsTrimming() {
+		return 0
+	}
+	// Small buffer (50ms) to avoid cutting into audio
+	if s.HasStartSilence && s.TrimStart > 0.05 {
+		return s.TrimStart - 0.05
+	}
+	return s.TrimStart
 }
 
 // ContentDuration returns duration after trimming

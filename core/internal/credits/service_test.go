@@ -121,3 +121,14 @@ func TestServiceFakeStore(t *testing.T) {
 		newUser: func(*testing.T) string { return uuid.NewString() },
 	})
 }
+
+func (f *fakeStore) HasPurchase(_ context.Context, userID string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, e := range f.ledger {
+		if e.UserID == userID && e.Kind == "purchase" {
+			return true, nil
+		}
+	}
+	return false, nil
+}

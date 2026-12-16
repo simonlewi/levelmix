@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -348,6 +349,13 @@ ProcessingComplete:
 		return p.failJob(ctx, job, task.FileID, fmt.Errorf("failed to upload processed file: %w", err))
 	}
 
+	if task.IsPreview {
+		p.updateProgress(ctx, task.FileID, 95, "uploading")
+		if err := p.storePreview(ctx, task, inputFile, outputFile, silenceInfo); err != nil {
+			return p.failJob(ctx, job, task.FileID, fmt.Errorf("failed to build preview: %w", err))
+		}
+	}
+
 	// Mark as completed
 	job.OutputFormat = outputFormat
 	completedNow := time.Now()
@@ -369,8 +377,8 @@ ProcessingComplete:
 		}
 	}
 
-	// Update user stats if applicable
-	if task.UserID != "" {
+	// Update user stats if applicable. A preview counts when it is unlocked.
+	if task.UserID != "" && !task.IsPreview {
 		p.updateUserStats(ctx, task.UserID, job)
 	}
 
@@ -381,13 +389,48 @@ ProcessingComplete:
 	return nil
 }
 
+// storePreview builds the preview files, uploads them and records the decoded
+// duration and expiry on the job.
+func (p *Processor) storePreview(ctx context.Context, task ProcessTask, inputFile, outputFile string, silence *SilenceInfo) error {
+	dir, err := os.MkdirTemp("/tmp/levelmix", "levelmix_preview_*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+
+	res, err := buildPreview(ctx, inputFile, outputFile, silence.OutputStart(), dir)
+	if err != nil {
+		return err
+	}
+	if err := p.audioStorage.UploadObject(ctx, PreviewKey(task.FileID, task.JobID, PreviewPeaksFile),
+		bytes.NewReader(res.PeaksJSON), "application/json"); err != nil {
+		return err
+	}
+	for name, path := range map[string]string{
+		PreviewOriginalClipFile:  res.OriginalClip,
+		PreviewProcessedClipFile: res.ProcessedClip,
+	} {
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		err = p.audioStorage.UploadObject(ctx, PreviewKey(task.FileID, task.JobID, name), f, "audio/mpeg")
+		f.Close()
+		if err != nil {
+			return err
+		}
+	}
+	log.Printf("[INFO] Job %s preview ready (decoded %ds)", task.JobID, res.DecodedSeconds)
+	return p.metadataStorage.SetPreviewReady(ctx, task.JobID, res.DecodedSeconds, time.Now().Add(PreviewTTL))
+}
+
 // staleTaskReason says why a task must not run, or "" if it may. A task can outlive
 // its job: cancelled while queued, failed and refunded by the credits sweeper, or
 // replaced by a manual retry under a newer credit cycle. Running it would process
 // work the user was refunded for, or process the same job twice.
 func staleTaskReason(task ProcessTask, job *storage.ProcessingJob) string {
 	switch job.Status {
-	case "failed", "cancelled", "completed":
+	case "failed", "cancelled", "completed", "expired":
 		return "job already " + job.Status
 	}
 	if task.BillingSource == credits.SourceCredits && task.CreditCycle < job.CreditCycle {
