@@ -55,7 +55,7 @@ automates it, consistently, every time.
 
 | Layer | Technology |
 |---|---|
-| Language | Go 1.24+ |
+| Language | Go 1.27+ |
 | Web framework | Gin |
 | Templates | `html/template` + Tailwind CSS v4 |
 | Frontend | Vanilla JS (no React, no HTMX) |
@@ -152,7 +152,7 @@ Stripe webhooks to `users.subscription_tier` in Turso.
 
 ### Prerequisites
 
-- Go 1.24+
+- Go 1.27+
 - FFmpeg installed on your system
 - Redis server
 - AWS S3 bucket
